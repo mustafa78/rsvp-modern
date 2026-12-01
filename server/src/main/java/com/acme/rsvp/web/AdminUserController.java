@@ -3,6 +3,7 @@ package com.acme.rsvp.web;
 import java.util.List;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -18,6 +19,7 @@ import com.acme.rsvp.dto.AdminUserDtos.UpdateStatusRequest;
 import com.acme.rsvp.dto.AdminUserDtos.UpdateUserInfoRequest;
 import com.acme.rsvp.dto.AdminUserDtos.UpdateUserTypeRequest;
 import com.acme.rsvp.dto.AdminUserDtos.UserListDto;
+import com.acme.rsvp.model.Person;
 import com.acme.rsvp.service.AdminUserService;
 
 import jakarta.validation.Valid;
@@ -38,8 +40,9 @@ public class AdminUserController {
     }
 
     @PostMapping
-    public ResponseEntity<UserListDto> create(@Valid @RequestBody CreateUserRequest request) {
-        return ResponseEntity.ok(adminUserService.createUser(request));
+    public ResponseEntity<UserListDto> create(@AuthenticationPrincipal Person actor,
+            @Valid @RequestBody CreateUserRequest request) {
+        return ResponseEntity.ok(adminUserService.createUser(actor, request));
     }
 
     @GetMapping("/{id}")
@@ -48,37 +51,37 @@ public class AdminUserController {
     }
 
     @PutMapping("/{id}/roles")
-    public ResponseEntity<UserListDto> updateRoles(@PathVariable Long id,
+    public ResponseEntity<UserListDto> updateRoles(@AuthenticationPrincipal Person actor, @PathVariable Long id,
             @Valid @RequestBody UpdateRolesRequest request) {
-        return ResponseEntity.ok(adminUserService.updateRoles(id, request));
+        return ResponseEntity.ok(adminUserService.updateRoles(actor, id, request));
     }
 
     @PutMapping("/{id}/status")
-    public ResponseEntity<UserListDto> updateStatus(@PathVariable Long id,
+    public ResponseEntity<UserListDto> updateStatus(@AuthenticationPrincipal Person actor, @PathVariable Long id,
             @Valid @RequestBody UpdateStatusRequest request) {
-        return ResponseEntity.ok(adminUserService.updateStatus(id, request));
+        return ResponseEntity.ok(adminUserService.updateStatus(actor, id, request));
     }
 
     @PutMapping("/{id}/info")
-    public ResponseEntity<UserListDto> updateUserInfo(@PathVariable Long id,
+    public ResponseEntity<UserListDto> updateUserInfo(@AuthenticationPrincipal Person actor, @PathVariable Long id,
             @Valid @RequestBody UpdateUserInfoRequest request) {
-        return ResponseEntity.ok(adminUserService.updateUserInfo(id, request));
+        return ResponseEntity.ok(adminUserService.updateUserInfo(actor, id, request));
     }
 
     @PutMapping("/{id}/user-type")
-    public ResponseEntity<UserListDto> updateUserType(@PathVariable Long id,
+    public ResponseEntity<UserListDto> updateUserType(@AuthenticationPrincipal Person actor, @PathVariable Long id,
             @Valid @RequestBody UpdateUserTypeRequest request) {
-        return ResponseEntity.ok(adminUserService.updateUserType(id, request));
+        return ResponseEntity.ok(adminUserService.updateUserType(actor, id, request));
     }
 
     @PutMapping("/{id}/extend")
-    public ResponseEntity<UserListDto> extendExpiration(@PathVariable Long id,
+    public ResponseEntity<UserListDto> extendExpiration(@AuthenticationPrincipal Person actor, @PathVariable Long id,
             @Valid @RequestBody ExtendExpirationRequest request) {
-        return ResponseEntity.ok(adminUserService.extendExpiration(id, request));
+        return ResponseEntity.ok(adminUserService.extendExpiration(actor, id, request));
     }
 
     @PostMapping("/{id}/convert-to-registered")
-    public ResponseEntity<UserListDto> convertToRegistered(@PathVariable Long id) {
-        return ResponseEntity.ok(adminUserService.convertToRegistered(id));
+    public ResponseEntity<UserListDto> convertToRegistered(@AuthenticationPrincipal Person actor, @PathVariable Long id) {
+        return ResponseEntity.ok(adminUserService.convertToRegistered(actor, id));
     }
 }

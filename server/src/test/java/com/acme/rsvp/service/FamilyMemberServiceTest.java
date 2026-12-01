@@ -90,7 +90,7 @@ class FamilyMemberServiceTest extends PostgresIntegrationTest {
     service.create(req(hof, its));
     CreateUserRequest create = new CreateUserRequest(its, "New", "User", "new" + its + "@example.com",
         null, "password1", null, Set.of("USER"), UserType.REGISTERED, null, true);
-    assertThatThrownBy(() -> adminUsers.createUser(create))
+    assertThatThrownBy(() -> adminUsers.createUser(data.person(true, "ADMIN"), create))
         .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("family member");
   }
 

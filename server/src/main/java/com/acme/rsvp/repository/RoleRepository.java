@@ -17,4 +17,6 @@ public interface RoleRepository extends JpaRepository<Role, Long> {
     List<Role> findAllByOrderByNameAsc();
 
     boolean existsByName(String name);
+
+    List<Role> findByProtectedRoleTrue();
 }

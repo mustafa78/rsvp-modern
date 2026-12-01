@@ -12,6 +12,7 @@ public class RoleDtos {
             String name,
             String description,
             boolean active,
+            boolean protectedRole,
             Instant createdAt,
             Instant updatedAt
     ) {}

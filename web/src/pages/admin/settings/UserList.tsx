@@ -2,7 +2,7 @@ import { useState, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api } from '../../../api/client';
-import { EditIcon, iconAction } from '../../../components/ActionIcons';
+import { EditIcon, LockIcon, iconAction } from '../../../components/ActionIcons';
 
 // Format phone number as (xxx) xxx-xxxx
 function formatPhoneNumber(value: string): string {
@@ -51,12 +51,15 @@ type Role = {
   name: string;
   description: string | null;
   active: boolean;
+  protectedRole: boolean;
 };
 
 // Format role name for display (e.g., NIYAZ_COORDINATOR -> Niyaz Coordinator)
 const formatRoleName = (name: string): string => {
   // The role's code keeps its original name; people see "Meeting".
   if (name === 'WEBINAR_COORDINATOR') return 'Meeting Coordinator';
+  if (name === 'FMB_TAKHMEEN') return 'FMB Takhmeen';
+  if (name === 'FMB_TREASURER') return 'FMB Treasurer';
   return name
     .split('_')
     .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
@@ -66,6 +69,8 @@ const formatRoleName = (name: string): string => {
 // Get role badge color based on role name
 const getRoleColor = (role: string): string => {
   switch (role) {
+    case 'SUPER_ADMIN':
+      return 'bg-gray-900 text-white';
     case 'ADMIN':
       return 'bg-red-100 text-red-700';
     case 'SUPER_USER':
@@ -174,6 +179,18 @@ export default function UserList() {
     queryKey: ['roles-active'],
     queryFn: async () => (await api.get('/roles/active')).data,
   });
+
+  // Protected roles (Super Admin, Admin and the finance roles) and the accounts that hold them
+  // can only be changed by a Super Admin. The server enforces this; here we just don't offer it.
+  const { data: me } = useQuery<{ roles: string[] }>({
+    queryKey: ['me'],
+    queryFn: () => api.me() as Promise<{ roles: string[] }>,
+    staleTime: 1000 * 60 * 5,
+  });
+  const isSuperAdmin = me?.roles?.includes('SUPER_ADMIN') ?? false;
+  const protectedRoleNames = (availableRoles ?? []).filter((r) => r.protectedRole).map((r) => r.name);
+  const isProtectedAccount = (roles: string[]) => roles.some((r) => protectedRoleNames.includes(r));
+  const pickableRoles = (availableRoles ?? []).filter((r) => isSuperAdmin || !r.protectedRole);
 
   const createUserMutation = useMutation({
     mutationFn: async (data: FormData) => {
@@ -693,7 +710,7 @@ export default function UserList() {
                 {formData.userType === 'REGISTERED' ? (
                   <>
                     <div className="flex flex-wrap gap-2 mt-1">
-                      {availableRoles?.map((role) => (
+                      {pickableRoles.map((role) => (
                         <button
                           key={role.name}
                           type="button"
@@ -711,6 +728,9 @@ export default function UserList() {
                       ))}
                     </div>
                     <p className="text-xs text-gray-500 mt-1">User role is required and cannot be removed</p>
+                    {!isSuperAdmin && (
+                      <p className="text-xs text-gray-500 mt-1">Admin and finance roles can only be given by the Super Admin.</p>
+                    )}
                   </>
                 ) : (
                   <>
@@ -900,9 +920,15 @@ export default function UserList() {
 
                   {/* Actions */}
                   <td className="px-4 py-3 text-right">
-                    <button type="button" onClick={() => startEdit(user)} className={iconAction()} title="Edit user" aria-label={`Edit user ${user.itsNumber}`}>
-                      <EditIcon />
-                    </button>
+                    {!isSuperAdmin && isProtectedAccount(user.roles) ? (
+                      <span className="inline-flex p-1.5 text-gray-400" title="Only the Super Admin can change this account." aria-label="Only the Super Admin can change this account.">
+                        <LockIcon />
+                      </span>
+                    ) : (
+                      <button type="button" onClick={() => startEdit(user)} className={iconAction()} title="Edit user" aria-label={`Edit user ${user.itsNumber}`}>
+                        <EditIcon />
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

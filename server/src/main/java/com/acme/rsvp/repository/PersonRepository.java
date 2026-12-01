@@ -56,4 +56,7 @@ public interface PersonRepository extends JpaRepository<Person, Long> {
       ORDER BY p.firstName, p.lastName
       """)
   List<Person> searchActive(@Param("search") String search, @Param("now") Instant now, Pageable pageable);
+
+  @Query("select count(p) from Person p join p.roles r where r = :role")
+  long countByRole(@Param("role") String role);
 }

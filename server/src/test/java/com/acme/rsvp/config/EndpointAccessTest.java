@@ -54,11 +54,29 @@ class EndpointAccessTest extends PostgresIntegrationTest {
   static final String WEBINAR = "WEBINAR_COORDINATOR";
 
   static final List<String> COORDINATORS = List.of(NIYAZ, THAALI, MENU, SHOPPING, DANA, WEBINAR);
+  static final String SUPER_ADMIN = "SUPER_ADMIN";
+  static final String FMB_TAKHMEEN = "FMB_TAKHMEEN";
+  static final String FMB_TREASURER = "FMB_TREASURER";
+
   static final List<String> EVERY_IDENTITY =
-      List.of(ANON, USER, SUPER, ADMIN, NIYAZ, THAALI, MENU, SHOPPING, DANA, WEBINAR);
+      List.of(ANON, USER, SUPER, ADMIN, NIYAZ, THAALI, MENU, SHOPPING, DANA, WEBINAR,
+          SUPER_ADMIN, FMB_TAKHMEEN, FMB_TREASURER);
+
+  /**
+   * The rule table below is written in terms of the older roles. A Super Admin may do whatever an
+   * Admin may. A finance role by itself is an ordinary logged-in member everywhere outside finance.
+   */
+  static boolean isAllowed(Rule rule, String identity) {
+    return switch (identity) {
+      case SUPER_ADMIN -> rule.allowed().contains(ADMIN);
+      case FMB_TAKHMEEN, FMB_TREASURER -> rule.allowed().contains(USER);
+      default -> rule.allowed().contains(identity);
+    };
+  }
 
   // Who may call an endpoint
-  static final Set<String> PUBLIC = Set.copyOf(EVERY_IDENTITY);
+  static final Set<String> PUBLIC =
+      Set.of(ANON, USER, SUPER, ADMIN, NIYAZ, THAALI, MENU, SHOPPING, DANA, WEBINAR);
   static final Set<String> MEMBER = Set.of(USER, SUPER, ADMIN, NIYAZ, THAALI, MENU, SHOPPING, DANA, WEBINAR);
   static final Set<String> STAFF = Set.of(ADMIN, NIYAZ, THAALI, MENU, SHOPPING, DANA, WEBINAR);
   static final Set<String> ADMIN_ONLY = Set.of(ADMIN);
@@ -252,7 +270,7 @@ class EndpointAccessTest extends PostgresIntegrationTest {
     for (Rule rule : RULES) {
       for (String identity : EVERY_IDENTITY) {
         boolean refused = isRefused(rule, people.get(identity));
-        boolean shouldBeRefused = !rule.allowed().contains(identity);
+        boolean shouldBeRefused = !isAllowed(rule, identity);
         if (refused != shouldBeRefused) {
           wrong.add("%s %s as %s: expected %s but was %s".formatted(rule.method(), rule.path(), identity,
               shouldBeRefused ? "REFUSED" : "allowed", refused ? "REFUSED" : "allowed"));

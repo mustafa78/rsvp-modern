@@ -60,7 +60,8 @@ function formatShortDate(dateTimeStr: string): string {
 
 // Role helpers
 const hasRole = (roles: string[], role: string) => roles?.includes(role) ?? false;
-const isAdmin = (roles: string[]) => hasRole(roles, 'ADMIN');
+// A Super Admin can do everything an Admin can.
+const isAdmin = (roles: string[]) => hasRole(roles, 'ADMIN') || hasRole(roles, 'SUPER_ADMIN');
 const isNiyazCoordinator = (roles: string[]) => hasRole(roles, 'NIYAZ_COORDINATOR');
 const isThaaliCoordinator = (roles: string[]) => hasRole(roles, 'THAALI_COORDINATOR');
 const isDanaCoordinator = (roles: string[]) => hasRole(roles, 'DANA_COORDINATOR');

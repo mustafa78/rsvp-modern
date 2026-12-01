@@ -16,7 +16,8 @@ type User = {
 
 // Helper to check if user has a specific role
 const hasRole = (roles: string[], role: string) => roles?.includes(role) ?? false;
-const isAdmin = (roles: string[]) => hasRole(roles, 'ADMIN');
+// A Super Admin can do everything an Admin can.
+const isAdmin = (roles: string[]) => hasRole(roles, 'ADMIN') || hasRole(roles, 'SUPER_ADMIN');
 const isNiyazCoordinator = (roles: string[]) => hasRole(roles, 'NIYAZ_COORDINATOR');
 const isThaaliCoordinator = (roles: string[]) => hasRole(roles, 'THAALI_COORDINATOR');
 const isMenuCoordinator = (roles: string[]) => hasRole(roles, 'MENU_COORDINATOR');
