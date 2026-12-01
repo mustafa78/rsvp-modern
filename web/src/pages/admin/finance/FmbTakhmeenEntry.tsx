@@ -124,7 +124,7 @@ export default function FmbTakhmeenEntry() {
   const last = family?.lastYearTakhmeen ?? null;
 
   return (
-    <FinanceShell fmb={fmb} title="Takhmeen form" subtitle="One family at a time. Each takhmeen is saved before the next family opens.">
+    <FinanceShell fmb={fmb} title="Takhmeen Form" subtitle="One family at a time. Each takhmeen is saved before the next family opens.">
       {!fmb.department?.canPledge ? (
         <Notice>Only Janab can record takhmeen.</Notice>
       ) : !open ? (
