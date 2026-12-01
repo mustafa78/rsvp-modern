@@ -270,7 +270,7 @@ class FinanceTest extends PostgresIntegrationTest {
       if (id == notHof.getId()) sawNonHof = true;
     }
     assertThat(sawNonHof).isFalse();
-    assertThat(doneRow.get("status").asText()).isEqualTo("DONE");
+    assertThat(doneRow.get("status").asText()).isEqualTo("UNPAID");
     assertThat(doneRow.get("takhmeen").get("amount").decimalValue()).isEqualByComparingTo("1659");
     assertThat(doneRow.get("lastYearTakhmeen").get("amount").decimalValue()).isEqualByComparingTo("1106");
     assertThat(notDoneRow.get("status").asText()).isEqualTo("NOT_DONE");

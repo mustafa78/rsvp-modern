@@ -48,6 +48,9 @@ import FmbTakhmeenList from './pages/admin/finance/FmbTakhmeenList'
 import FmbTakhmeenEntry from './pages/admin/finance/FmbTakhmeenEntry'
 import FmbYears from './pages/admin/finance/FmbYears'
 import FmbImport from './pages/admin/finance/FmbImport'
+import FmbFamilyAccount from './pages/admin/finance/FmbFamilyAccount'
+import FmbContributions from './pages/admin/finance/FmbContributions'
+import FmbSummary from './pages/admin/finance/FmbSummary'
 import './styles/index.css'
 
 const router = createBrowserRouter([
@@ -102,6 +105,9 @@ const router = createBrowserRouter([
           { path: 'finance/fmb/entry', element: <FmbTakhmeenEntry /> },
           { path: 'finance/fmb/years', element: <FmbYears /> },
           { path: 'finance/fmb/import', element: <FmbImport /> },
+          { path: 'finance/fmb/family/:personId', element: <FmbFamilyAccount /> },
+          { path: 'finance/fmb/contributions', element: <FmbContributions /> },
+          { path: 'finance/fmb/summary', element: <FmbSummary /> },
         ],
       },
       { path: 'login', element: <Login /> },

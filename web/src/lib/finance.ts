@@ -32,13 +32,108 @@ export type FamilyRow = {
   lastYearTakhmeen: Pledge | null;
   takhmeen: Pledge | null;
   zabihat: Pledge | null;
-  status: 'NOT_DONE' | 'DONE';
+  takhmeenPaid: number;
+  zabihatPaid: number;
+  /** Takhmeen plus Zabihat less what has been paid. Negative is a credit. */
+  balance: number;
+  status: PayStatus;
 };
+
+/** NOT_DONE means no takhmeen has been recorded yet. */
+export type PayStatus = 'NOT_DONE' | 'UNPAID' | 'PART_PAID' | 'PAID';
+
+export const STATUS_TEXT: Record<PayStatus, string> = { NOT_DONE: 'Not done yet', UNPAID: 'Unpaid', PART_PAID: 'Part paid', PAID: 'Paid' };
+export const STATUS_TONE = { NOT_DONE: 'gray', UNPAID: 'red', PART_PAID: 'amber', PAID: 'green' } as const;
+
+export type PaymentMethod = 'CHECK' | 'ZELLE' | 'CASH';
+export const METHOD_TEXT: Record<string, string> = { CHECK: 'Check', ZELLE: 'Zelle', CASH: 'Cash', NOT_RECORDED: 'Not recorded' };
+
+export type Payment = {
+  id: number;
+  personId: number | null;
+  payer: string | null;
+  kind: 'TAKHMEEN' | 'ZABIHAT' | 'OTHER';
+  contributionId: number | null;
+  contributionName: string | null;
+  paidOn: string;
+  method: PaymentMethod | null;
+  reference: string | null;
+  amount: number;
+  note: string | null;
+  imported: boolean;
+  recordedBy: string | null;
+  recordedAt: string;
+  voided: boolean;
+  voidReason: string | null;
+  voidedBy: string | null;
+};
+
+export type ContributionType = { id: number; code: string; name: string; suggestedAmount: number };
+
+export type Contribution = {
+  id: number;
+  typeId: number;
+  typeName: string;
+  personId: number | null;
+  itsNumber: string | null;
+  name: string;
+  forDate: string;
+  amount: number;
+  paid: number;
+  balance: number;
+  status: PayStatus;
+  note: string | null;
+  payments: Payment[];
+};
+
+export type FamilyAccount = {
+  year: FinanceYear;
+  personId: number;
+  itsNumber: string;
+  name: string;
+  takhmeen: Pledge | null;
+  zabihat: Pledge | null;
+  takhmeenPaid: number;
+  zabihatPaid: number;
+  takhmeenBalance: number;
+  zabihatBalance: number;
+  status: PayStatus;
+  payments: Payment[];
+  contributions: Contribution[];
+};
+
+export type Position = { pledged: number; collected: number; outstanding: number };
+
+export type Summary = {
+  year: FinanceYear;
+  families: number;
+  takhmeen: Position;
+  zabihat: Position;
+  other: Position;
+  total: Position;
+  statuses: { status: PayStatus; families: number }[];
+  byMethod: { method: string; count: number; amount: number }[];
+};
+
+export type PaymentLine = { kind: 'TAKHMEEN' | 'ZABIHAT' | 'OTHER'; contributionId?: number; amount: number };
+
+/** What a payment was for, in words. */
+export function paymentFor(p: Payment): string {
+  if (p.kind === 'TAKHMEEN') return 'Takhmeen';
+  if (p.kind === 'ZABIHAT') return 'Zabihat';
+  return p.contributionName ?? 'Other';
+}
+
+/** Today as yyyy-mm-dd in this device's own time zone. */
+export function todayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 export type FamiliesResponse = {
   year: FinanceYear;
   previousYearLabel: string | null;
-  totals: { families: number; done: number; takhmeenTotal: number; zabihatTotal: number };
+  totals: { families: number; done: number; takhmeenTotal: number; zabihatTotal: number; collected: number; outstanding: number };
   families: FamilyRow[];
 };
 

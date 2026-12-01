@@ -44,16 +44,20 @@ import com.acme.rsvp.repository.PersonRepository;
 public class FinanceService {
 
   static final String IMPORT_REASON = "Imported from spreadsheet";
+  static final String OPENING_NOTE = "Received before the app, from the spreadsheet";
 
   private final FinanceAccess access;
   private final FinanceAuditService audit;
   private final FinanceYearRepository years;
   private final FinancePledgeRepository pledges;
   private final FinanceAuditLogRepository auditLogs;
+  private final FinancePaymentRepository payments;
   private final PersonRepository persons;
 
   public FinanceService(FinanceAccess access, FinanceAuditService audit, FinanceYearRepository years,
-      FinancePledgeRepository pledges, FinanceAuditLogRepository auditLogs, PersonRepository persons) {
+      FinancePledgeRepository pledges, FinanceAuditLogRepository auditLogs, FinancePaymentRepository payments,
+      PersonRepository persons) {
+    this.payments = payments;
     this.access = access;
     this.audit = audit;
     this.years = years;
@@ -158,8 +162,16 @@ public class FinanceService {
         .filter(p -> p.getKind() == Kind.TAKHMEEN)
         .forEach(p -> lastYear.put(p.getPersonId(), p)));
 
-    // Every current head of family, plus anyone who has a pledge this year but is no longer one,
-    // so a figure never disappears from the list.
+    Map<Long, BigDecimal> takhmeenPaid = new HashMap<>();
+    Map<Long, BigDecimal> zabihatPaid = new HashMap<>();
+    for (FinancePayment pay : payments.findByYearId(y.getId())) {
+      if (pay.isVoided() || pay.getKind() == FinancePayment.Kind.OTHER) continue;
+      (pay.getKind() == FinancePayment.Kind.TAKHMEEN ? takhmeenPaid : zabihatPaid)
+          .merge(pay.getPersonId(), pay.getAmount(), BigDecimal::add);
+    }
+
+    // Every current head of family, plus anyone who has a pledge or a payment this year but is no
+    // longer one, so a figure never disappears from the list.
     Map<Long, Person> people = new LinkedHashMap<>();
     Map<Long, Boolean> active = new HashMap<>();
     for (Person p : persons.findActiveHofs(Instant.now())) {
@@ -169,11 +181,15 @@ public class FinanceService {
     List<Long> others = new ArrayList<>();
     takhmeen.keySet().stream().filter(id -> !people.containsKey(id)).forEach(others::add);
     zabihat.keySet().stream().filter(id -> !people.containsKey(id) && !others.contains(id)).forEach(others::add);
+    takhmeenPaid.keySet().stream().filter(id -> !people.containsKey(id) && !others.contains(id)).forEach(others::add);
+    zabihatPaid.keySet().stream().filter(id -> !people.containsKey(id) && !others.contains(id)).forEach(others::add);
     persons.findAllById(others).forEach(p -> people.put(p.getId(), p));
 
     List<FamilyRow> rows = new ArrayList<>();
     BigDecimal takhmeenTotal = BigDecimal.ZERO;
     BigDecimal zabihatTotal = BigDecimal.ZERO;
+    BigDecimal collected = BigDecimal.ZERO;
+    BigDecimal outstanding = BigDecimal.ZERO;
     int done = 0;
     for (Person p : people.values()) {
       FinancePledge t = takhmeen.get(p.getId());
@@ -183,13 +199,21 @@ public class FinanceService {
         takhmeenTotal = takhmeenTotal.add(t.getAmount());
       }
       if (z != null) zabihatTotal = zabihatTotal.add(z.getAmount());
-      rows.add(new FamilyRow(p.getId(), p.getItsNumber(), p.getLastName() + ", " + p.getFirstName(),
+      BigDecimal tPaid = takhmeenPaid.getOrDefault(p.getId(), BigDecimal.ZERO);
+      BigDecimal zPaid = zabihatPaid.getOrDefault(p.getId(), BigDecimal.ZERO);
+      BigDecimal due = amountOf(t).add(amountOf(z));
+      BigDecimal paid = tPaid.add(zPaid);
+      BigDecimal balance = due.subtract(paid);
+      collected = collected.add(paid);
+      if (balance.signum() > 0) outstanding = outstanding.add(balance);
+      rows.add(new FamilyRow(p.getId(), p.getItsNumber(), displayName(p),
           active.getOrDefault(p.getId(), false), toDto(lastYear.get(p.getId())), toDto(t), toDto(z),
-          t == null ? "NOT_DONE" : "DONE"));
+          money(tPaid), money(zPaid), money(balance), status(t != null, due, paid)));
     }
     rows.sort(Comparator.comparing(FamilyRow::name, String.CASE_INSENSITIVE_ORDER));
     return new FamiliesResponse(toDto(y), previous.map(FinanceYear::getLabel).orElse(null),
-        new Totals(rows.size(), done, money(takhmeenTotal), money(zabihatTotal)), rows);
+        new Totals(rows.size(), done, money(takhmeenTotal), money(zabihatTotal), money(collected),
+            money(outstanding)), rows);
   }
 
   public PledgeDto savePledge(Person actor, String dept, Long yearId, Long personId, Kind kind, SavePledgeRequest req) {
@@ -206,6 +230,13 @@ public class FinanceService {
     FinanceYear y = openYear(d, yearId);
     FinancePledge p = pledges.findByYearIdAndPersonIdAndKind(y.getId(), personId, kind)
         .orElseThrow(() -> new NotFoundException("Nothing recorded for this family"));
+    FinancePayment.Kind paymentKind = FinancePayment.Kind.valueOf(kind.name());
+    boolean paidAgainst = payments.findByYearIdAndPersonIdAndKind(y.getId(), personId, paymentKind).stream()
+        .anyMatch(pay -> !pay.isVoided());
+    if (paidAgainst) {
+      throw new ConflictException("Payments have been recorded for this family, so this cannot be removed. "
+          + "Change the amount instead.");
+    }
     audit.record(d, "PLEDGE", p.getId(), "DELETE", auditView(p), null, actor);
     pledges.delete(p);
   }
@@ -268,6 +299,8 @@ public class FinanceService {
     int takhmeenSaved = 0;
     int zabihatSaved = 0;
     int skipped = 0;
+    int paymentsSaved = 0;
+    int paymentsSkipped = 0;
     List<String> unknown = new ArrayList<>();
     for (ImportRow row : req.rows()) {
       String its = row.itsNumber() == null ? "" : row.itsNumber().trim();
@@ -283,7 +316,8 @@ public class FinanceService {
         if (handEntered(y, personId, Kind.TAKHMEEN)) {
           skipped++;
         } else {
-          upsert(d, y, personId, Kind.TAKHMEEN, row.units(), row.amount(), IMPORT_REASON, row.note(), true, actor);
+          // The sheet's notes are about payments, so they go on the opening payment below.
+          upsert(d, y, personId, Kind.TAKHMEEN, row.units(), row.amount(), IMPORT_REASON, null, true, actor);
           takhmeenSaved++;
         }
       }
@@ -295,8 +329,63 @@ public class FinanceService {
           zabihatSaved++;
         }
       }
+      FinancePayment.Method method = method(row.paymentMethod());
+      if (row.paidAmount() != null && row.paidAmount().signum() > 0) {
+        if (importOpeningPayment(d, y, personId, FinancePayment.Kind.TAKHMEEN, row.paidAmount(), method, row.note(), actor)) {
+          paymentsSaved++;
+        } else {
+          paymentsSkipped++;
+        }
+      }
+      if (row.zabihatPaid() != null && row.zabihatPaid().signum() > 0) {
+        if (importOpeningPayment(d, y, personId, FinancePayment.Kind.ZABIHAT, row.zabihatPaid(), method, null, actor)) {
+          paymentsSaved++;
+        } else {
+          paymentsSkipped++;
+        }
+      }
     }
-    return new ImportResult(takhmeenSaved, zabihatSaved, skipped, unknown);
+    return new ImportResult(takhmeenSaved, zabihatSaved, skipped, unknown, paymentsSaved, paymentsSkipped);
+  }
+
+  /**
+   * The sheet holds one "received so far" figure per family, so it comes in as a single opening
+   * payment. Once the treasurer has recorded a payment by hand for that family, the opening
+   * payment is left alone: importing again would count the same money twice.
+   */
+  private boolean importOpeningPayment(FinanceDepartment d, FinanceYear y, Long personId, FinancePayment.Kind kind,
+      BigDecimal amount, FinancePayment.Method method, String note, Person actor) {
+    List<FinancePayment> existing = payments.findByYearIdAndPersonIdAndKind(y.getId(), personId, kind);
+    if (existing.stream().anyMatch(p -> !p.isImported() && !p.isVoided())) return false;
+    for (FinancePayment old : existing) {
+      if (!old.isImported()) continue;
+      audit.record(d, "PAYMENT", old.getId(), "DELETE", auditView(old), null, actor);
+      payments.delete(old);
+    }
+    FinancePayment p = new FinancePayment();
+    p.setYearId(y.getId());
+    p.setPersonId(personId);
+    p.setKind(kind);
+    p.setPaidOn(LocalDate.now());
+    p.setMethod(method);
+    p.setAmount(money(amount));
+    String cleanNote = blankToNull(note);
+    String text = cleanNote == null ? OPENING_NOTE : OPENING_NOTE + ". " + cleanNote;
+    p.setNote(text.length() > 500 ? text.substring(0, 500) : text);
+    p.setImported(true);
+    p.setRecordedBy(actor.getId());
+    payments.save(p);
+    audit.record(d, "PAYMENT", p.getId(), "IMPORT", null, auditView(p), actor);
+    return true;
+  }
+
+  private static FinancePayment.Method method(String raw) {
+    if (raw == null) return null;
+    try {
+      return FinancePayment.Method.valueOf(raw.trim().toUpperCase());
+    } catch (IllegalArgumentException e) {
+      return null;
+    }
   }
 
   private boolean handEntered(FinanceYear y, Long personId, Kind kind) {
@@ -321,13 +410,13 @@ public class FinanceService {
 
   /* ---------------------------------------------------------------- helpers */
 
-  private FinanceYear year(FinanceDepartment d, Long yearId) {
+  FinanceYear year(FinanceDepartment d, Long yearId) {
     return years.findById(yearId)
         .filter(y -> y.getDepartment().getId().equals(d.getId()))
         .orElseThrow(() -> new NotFoundException("Year not found"));
   }
 
-  private FinanceYear openYear(FinanceDepartment d, Long yearId) {
+  FinanceYear openYear(FinanceDepartment d, Long yearId) {
     FinanceYear y = year(d, yearId);
     if (y.getStatus() != FinanceYear.Status.OPEN) {
       throw new ConflictException(y.getStatus() == FinanceYear.Status.DRAFT
@@ -337,20 +426,50 @@ public class FinanceService {
     return y;
   }
 
-  private static BigDecimal money(BigDecimal v) {
+  static BigDecimal money(BigDecimal v) {
     return v.setScale(2, RoundingMode.HALF_UP);
   }
 
-  private static String blankToNull(String s) {
+  static String blankToNull(String s) {
     return s == null || s.isBlank() ? null : s.trim();
   }
 
-  private static YearDto toDto(FinanceYear y) {
+  static YearDto toDto(FinanceYear y) {
     return new YearDto(y.getId(), y.getLabel(), y.getStartsOn(), y.getEndsOn(), y.getFirstUnitRate(),
         y.getMultiUnitRate(), y.getStatus().name());
   }
 
-  private static PledgeDto toDto(FinancePledge p) {
+  static BigDecimal amountOf(FinancePledge p) {
+    return p == null ? BigDecimal.ZERO : p.getAmount();
+  }
+
+  static String displayName(Person p) {
+    return p.getLastName() + ", " + p.getFirstName();
+  }
+
+  /** Where a commitment stands. A takhmeen of nothing, once recorded, counts as paid. */
+  static String status(boolean recorded, BigDecimal due, BigDecimal paid) {
+    if (!recorded) return "NOT_DONE";
+    if (paid.compareTo(due) >= 0) return "PAID";
+    return paid.signum() == 0 ? "UNPAID" : "PART_PAID";
+  }
+
+  /** What the audit trail keeps for a payment. */
+  static Map<String, Object> auditView(FinancePayment p) {
+    Map<String, Object> m = new LinkedHashMap<>();
+    m.put("personId", p.getPersonId());
+    m.put("payerName", p.getPayerName());
+    m.put("kind", p.getKind().name());
+    m.put("contributionId", p.getContributionId());
+    m.put("paidOn", String.valueOf(p.getPaidOn()));
+    m.put("method", p.getMethod() == null ? null : p.getMethod().name());
+    m.put("reference", p.getReference());
+    m.put("amount", p.getAmount());
+    m.put("voidReason", p.getVoidReason());
+    return m;
+  }
+
+  static PledgeDto toDto(FinancePledge p) {
     if (p == null) return null;
     return new PledgeDto(p.getUnits(), p.getCalculatedAmount(), p.getAmount(), p.getOverrideReason(), p.getNote(),
         p.getPledgedOn(), p.isImported());

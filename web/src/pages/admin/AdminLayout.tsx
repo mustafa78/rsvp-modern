@@ -130,7 +130,7 @@ const getNavItems = (roles: string[]): NavItem[] => {
   if (fmbFinance) {
     const financeChildren = [{ label: 'FMB Takhmeen', path: '/admin/finance/fmb' }];
     if (superAdmin || hasRole(roles, 'FMB_TAKHMEEN')) {
-      financeChildren.push({ label: 'Do takhmeen', path: '/admin/finance/fmb/entry' });
+      financeChildren.push({ label: 'Takhmeen Form', path: '/admin/finance/fmb/entry' });
     }
     items.push({ label: 'Finance', children: financeChildren });
   }

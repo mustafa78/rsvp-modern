@@ -86,11 +86,11 @@ export function Avatar({ name, size = 'md' }: { name: string; size?: 'md' | 'lg'
   );
 }
 
-export function ProgressBar({ done, total, className = '' }: { done: number; total: number; className?: string }) {
-  const pct = total > 0 ? Math.round((100 * done) / total) : 0;
+export function ProgressBar({ done, total, className = '', label: text }: { done: number; total: number; className?: string; label?: string }) {
+  const pct = total > 0 ? Math.min(100, Math.round((100 * done) / total)) : 0;
   return (
     <div className={`h-1.5 overflow-hidden rounded-full bg-gray-100 ${className}`} role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}
-      aria-label={`${done} of ${total} families done`}>
+      aria-label={text ?? `${done} of ${total} families done`}>
       <div className="h-full rounded-full bg-emerald-500 transition-[width] duration-300" style={{ width: `${pct}%` }} />
     </div>
   );

@@ -241,6 +241,15 @@ class EndpointAccessTest extends PostgresIntegrationTest {
     delete("/api/finance/999999/years/999999/families/999999/pledges/999999", FINANCE);
     post("/api/finance/999999/years/999999/import", FINANCE);
     get("/api/finance/999999/audit", FINANCE);
+    get("/api/finance/999999/years/999999/families/999999", FINANCE);
+    post("/api/finance/999999/years/999999/payments", FINANCE);
+    post("/api/finance/999999/payments/999999/void", FINANCE);
+    get("/api/finance/999999/contribution-types", FINANCE);
+    get("/api/finance/999999/years/999999/contributions", FINANCE);
+    post("/api/finance/999999/years/999999/contributions", FINANCE);
+    put("/api/finance/999999/contributions/999999", FINANCE);
+    delete("/api/finance/999999/contributions/999999", FINANCE);
+    get("/api/finance/999999/years/999999/summary", FINANCE);
 
     get("/api/admin/users", Set.of(ADMIN, NIYAZ)); // Niyaz coordinator picks a host from this list
     post("/api/admin/users", ADMIN_ONLY);

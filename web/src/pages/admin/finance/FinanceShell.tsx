@@ -75,7 +75,9 @@ export default function FinanceShell({ fmb, title, subtitle, needsYear = true, c
 
       <nav className="mb-6 flex gap-6 overflow-x-auto border-b border-gray-200" aria-label="FMB Takhmeen sections">
         <NavLink to={`/admin/finance/fmb${q}`} end className={tab}>Takhmeen list</NavLink>
-        {fmb.department?.canPledge && <NavLink to={`/admin/finance/fmb/entry${q}`} className={tab}>Do takhmeen</NavLink>}
+        {fmb.department?.canPledge && <NavLink to={`/admin/finance/fmb/entry${q}`} className={tab}>Takhmeen form</NavLink>}
+        <NavLink to={`/admin/finance/fmb/contributions${q}`} className={tab}>Fateha thaali and hoob</NavLink>
+        <NavLink to={`/admin/finance/fmb/summary${q}`} className={tab}>Summary</NavLink>
         {fmb.department?.canManage && <NavLink to={`/admin/finance/fmb/years${q}`} className={tab}>Years</NavLink>}
         {fmb.department?.canManage && <NavLink to={`/admin/finance/fmb/import${q}`} className={tab}>Import</NavLink>}
       </nav>

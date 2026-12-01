@@ -5,8 +5,10 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
@@ -28,11 +30,17 @@ public final class FinanceDtos {
   public record PledgeDto(BigDecimal units, BigDecimal calculatedAmount, BigDecimal amount,
       String overrideReason, String note, LocalDate pledgedOn, boolean imported) {}
 
-  /** One head of family for a year. status is NOT_DONE or DONE until payments exist. */
+  /**
+   * One head of family for a year. balance is takhmeen plus Zabihat less what has been paid; a
+   * negative balance is a credit. status is NOT_DONE (no takhmeen yet), UNPAID, PART_PAID or PAID.
+   */
   public record FamilyRow(Long personId, String itsNumber, String name, boolean active,
-      PledgeDto lastYearTakhmeen, PledgeDto takhmeen, PledgeDto zabihat, String status) {}
+      PledgeDto lastYearTakhmeen, PledgeDto takhmeen, PledgeDto zabihat,
+      BigDecimal takhmeenPaid, BigDecimal zabihatPaid, BigDecimal balance, String status) {}
 
-  public record Totals(int families, int done, BigDecimal takhmeenTotal, BigDecimal zabihatTotal) {}
+  /** outstanding adds up balances still due; credits are not taken off it. */
+  public record Totals(int families, int done, BigDecimal takhmeenTotal, BigDecimal zabihatTotal,
+      BigDecimal collected, BigDecimal outstanding) {}
 
   public record FamiliesResponse(YearDto year, String previousYearLabel, Totals totals, List<FamilyRow> families) {}
 
@@ -42,11 +50,68 @@ public final class FinanceDtos {
       @Size(max = 255) String overrideReason,
       @Size(max = 500) String note) {}
 
-  public record ImportRow(String itsNumber, BigDecimal units, BigDecimal amount, BigDecimal zabihatAmount, String note) {}
+  /** paidAmount and zabihatPaid are what the sheet shows as received so far. */
+  public record ImportRow(String itsNumber, BigDecimal units, BigDecimal amount, BigDecimal zabihatAmount, String note,
+      BigDecimal paidAmount, BigDecimal zabihatPaid, String paymentMethod) {}
 
   public record ImportRequest(@NotNull List<ImportRow> rows) {}
 
-  public record ImportResult(int takhmeenSaved, int zabihatSaved, int skippedHandEntered, List<String> unknownIts) {}
+  public record ImportResult(int takhmeenSaved, int zabihatSaved, int skippedHandEntered, List<String> unknownIts,
+      int paymentsSaved, int paymentsSkipped) {}
+
+  /* ------------------------------------------------------------------ collection */
+
+  public record PaymentDto(Long id, Long personId, String payer, String kind, Long contributionId, String contributionName,
+      LocalDate paidOn, String method, String reference, BigDecimal amount, String note, boolean imported,
+      String recordedBy, OffsetDateTime recordedAt, boolean voided, String voidReason, String voidedBy) {}
+
+  /** One part of a payment: how much of it goes to takhmeen, Zabihat, or a named contribution. */
+  public record PaymentLine(
+      @NotBlank String kind,
+      Long contributionId,
+      @NotNull @DecimalMin("0.01") BigDecimal amount) {}
+
+  /** One check or transfer. It can be split over several lines, which then share the reference. */
+  public record RecordPaymentRequest(
+      Long personId,
+      @Size(max = 150) String payerName,
+      @NotNull LocalDate paidOn,
+      @NotBlank String method,
+      @Size(max = 100) String reference,
+      @Size(max = 500) String note,
+      @NotEmpty @Valid List<PaymentLine> lines) {}
+
+  public record VoidRequest(@NotBlank @Size(max = 255) String reason) {}
+
+  public record ContributionTypeDto(Long id, String code, String name, BigDecimal suggestedAmount) {}
+
+  public record ContributionDto(Long id, Long typeId, String typeName, Long personId, String itsNumber, String name,
+      LocalDate forDate, BigDecimal amount, BigDecimal paid, BigDecimal balance, String status, String note,
+      List<PaymentDto> payments) {}
+
+  public record SaveContributionRequest(
+      @NotNull Long typeId,
+      Long personId,
+      @Size(max = 150) String payerName,
+      @NotNull LocalDate forDate,
+      @NotNull @DecimalMin("0") BigDecimal amount,
+      @Size(max = 500) String note) {}
+
+  /** Everything recorded for one family in a year. */
+  public record FamilyAccount(YearDto year, Long personId, String itsNumber, String name,
+      PledgeDto takhmeen, PledgeDto zabihat, BigDecimal takhmeenPaid, BigDecimal zabihatPaid,
+      BigDecimal takhmeenBalance, BigDecimal zabihatBalance, String status,
+      List<PaymentDto> payments, List<ContributionDto> contributions) {}
+
+  /** pledged, collected, and what is still due (credits are not taken off it). */
+  public record Position(BigDecimal pledged, BigDecimal collected, BigDecimal outstanding) {}
+
+  public record MethodTotal(String method, int count, BigDecimal amount) {}
+
+  public record StatusCount(String status, int families) {}
+
+  public record Summary(YearDto year, int families, Position takhmeen, Position zabihat, Position other, Position total,
+      List<StatusCount> statuses, List<MethodTotal> byMethod) {}
 
   public record AuditDto(Long id, String entity, Long entityId, String action, String before, String after,
       String actor, OffsetDateTime at) {}
