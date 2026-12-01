@@ -45,6 +45,15 @@ public class EmailService {
         deliver(to, subject, htmlContent, textContent);
     }
 
+    /**
+     * For emails whose content must never reach the application log (for example a family's balance).
+     * Sends only when email is switched on; when it is not, nothing is sent and nothing is logged.
+     */
+    public boolean sendPrivate(String to, String subject, String htmlContent, String textContent) {
+        if (!isEnabled()) return false;
+        return deliver(to, subject, htmlContent, textContent);
+    }
+
     /** True only when sending is switched on and an API key is present; otherwise emails are logged, not sent. */
     public boolean isEnabled() {
         return enabled && sendGridApiKey != null && !sendGridApiKey.isBlank();

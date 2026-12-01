@@ -54,14 +54,34 @@ class EndpointAccessTest extends PostgresIntegrationTest {
   static final String WEBINAR = "WEBINAR_COORDINATOR";
 
   static final List<String> COORDINATORS = List.of(NIYAZ, THAALI, MENU, SHOPPING, DANA, WEBINAR);
+  static final String SUPER_ADMIN = "SUPER_ADMIN";
+  static final String FMB_TAKHMEEN = "FMB_TAKHMEEN";
+  static final String FMB_TREASURER = "FMB_TREASURER";
+
   static final List<String> EVERY_IDENTITY =
-      List.of(ANON, USER, SUPER, ADMIN, NIYAZ, THAALI, MENU, SHOPPING, DANA, WEBINAR);
+      List.of(ANON, USER, SUPER, ADMIN, NIYAZ, THAALI, MENU, SHOPPING, DANA, WEBINAR,
+          SUPER_ADMIN, FMB_TAKHMEEN, FMB_TREASURER);
+
+  /**
+   * The rule table below is written in terms of the older roles. A Super Admin may do whatever an
+   * Admin may. A finance role by itself is an ordinary logged-in member everywhere outside finance.
+   */
+  static boolean isAllowed(Rule rule, String identity) {
+    return switch (identity) {
+      case SUPER_ADMIN -> rule.allowed().contains(ADMIN) || rule.allowed().contains(SUPER_ADMIN);
+      case FMB_TAKHMEEN, FMB_TREASURER -> rule.allowed().contains(USER) || rule.allowed().contains(identity);
+      default -> rule.allowed().contains(identity);
+    };
+  }
 
   // Who may call an endpoint
-  static final Set<String> PUBLIC = Set.copyOf(EVERY_IDENTITY);
+  static final Set<String> PUBLIC =
+      Set.of(ANON, USER, SUPER, ADMIN, NIYAZ, THAALI, MENU, SHOPPING, DANA, WEBINAR);
   static final Set<String> MEMBER = Set.of(USER, SUPER, ADMIN, NIYAZ, THAALI, MENU, SHOPPING, DANA, WEBINAR);
   static final Set<String> STAFF = Set.of(ADMIN, NIYAZ, THAALI, MENU, SHOPPING, DANA, WEBINAR);
   static final Set<String> ADMIN_ONLY = Set.of(ADMIN);
+  /** Finance: never ADMIN. What each finance role may do inside a department is tested in FinanceTest. */
+  static final Set<String> FINANCE = Set.of(SUPER_ADMIN, FMB_TAKHMEEN, FMB_TREASURER);
 
   record Rule(HttpMethod method, String path, Set<String> allowed) {}
 
@@ -209,6 +229,30 @@ class EndpointAccessTest extends PostgresIntegrationTest {
     post("/api/announcements/999999/toggle-active", announcers);
 
     // ---- Users, roles, pickup zones
+    // ---- Finance. 999999 is not a department, so a finance role gets "not found", never "refused".
+    get("/api/finance/departments", FINANCE);
+    get("/api/finance/999999/years", FINANCE);
+    post("/api/finance/999999/years", FINANCE);
+    put("/api/finance/999999/years/999999", FINANCE);
+    post("/api/finance/999999/years/999999/open", FINANCE);
+    post("/api/finance/999999/years/999999/close", FINANCE);
+    get("/api/finance/999999/years/999999/families", FINANCE);
+    put("/api/finance/999999/years/999999/families/999999/pledges/999999", FINANCE);
+    delete("/api/finance/999999/years/999999/families/999999/pledges/999999", FINANCE);
+    post("/api/finance/999999/years/999999/import", FINANCE);
+    get("/api/finance/999999/audit", FINANCE);
+    get("/api/finance/999999/years/999999/families/999999", FINANCE);
+    post("/api/finance/999999/years/999999/payments", FINANCE);
+    post("/api/finance/999999/payments/999999/void", FINANCE);
+    get("/api/finance/999999/contribution-types", FINANCE);
+    get("/api/finance/999999/years/999999/contributions", FINANCE);
+    post("/api/finance/999999/years/999999/contributions", FINANCE);
+    put("/api/finance/999999/contributions/999999", FINANCE);
+    delete("/api/finance/999999/contributions/999999", FINANCE);
+    get("/api/finance/999999/years/999999/summary", FINANCE);
+    get("/api/finance/999999/years/999999/reminders/preview", FINANCE);
+    post("/api/finance/999999/years/999999/reminders/send", FINANCE);
+
     get("/api/admin/users", Set.of(ADMIN, NIYAZ)); // Niyaz coordinator picks a host from this list
     post("/api/admin/users", ADMIN_ONLY);
     get("/api/admin/users/999999", ADMIN_ONLY);
@@ -244,7 +288,10 @@ class EndpointAccessTest extends PostgresIntegrationTest {
     Map<String, Person> people = new LinkedHashMap<>();
     for (String identity : EVERY_IDENTITY) {
       if (!ANON.equals(identity)) {
-        people.put(identity, data.person(true, identity));
+        Person p = data.person(true, identity);
+        // Finance refuses an account that has never changed its password; these have.
+        p.setPasswordChangedAt(java.time.Instant.now());
+        people.put(identity, persons.saveAndFlush(p));
       }
     }
 
@@ -252,7 +299,7 @@ class EndpointAccessTest extends PostgresIntegrationTest {
     for (Rule rule : RULES) {
       for (String identity : EVERY_IDENTITY) {
         boolean refused = isRefused(rule, people.get(identity));
-        boolean shouldBeRefused = !rule.allowed().contains(identity);
+        boolean shouldBeRefused = !isAllowed(rule, identity);
         if (refused != shouldBeRefused) {
           wrong.add("%s %s as %s: expected %s but was %s".formatted(rule.method(), rule.path(), identity,
               shouldBeRefused ? "REFUSED" : "allowed", refused ? "REFUSED" : "allowed"));

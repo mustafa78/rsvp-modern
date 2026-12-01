@@ -56,4 +56,19 @@ public interface PersonRepository extends JpaRepository<Person, Long> {
       ORDER BY p.firstName, p.lastName
       """)
   List<Person> searchActive(@Param("search") String search, @Param("now") Instant now, Pageable pageable);
+
+  @Query("select count(p) from Person p join p.roles r where r = :role")
+  long countByRole(@Param("role") String role);
+
+  // Every head of family who can currently take part: the list takhmeen is done against.
+  @Query("""
+      SELECT p FROM Person p
+      WHERE p.hof = true
+        AND p.accountStatus = com.acme.rsvp.model.AccountStatus.ACTIVE
+        AND (p.userType = com.acme.rsvp.model.UserType.REGISTERED
+             OR p.accountExpiresAt IS NULL
+             OR p.accountExpiresAt > :now)
+      ORDER BY p.lastName, p.firstName
+      """)
+  List<Person> findActiveHofs(@Param("now") Instant now);
 }

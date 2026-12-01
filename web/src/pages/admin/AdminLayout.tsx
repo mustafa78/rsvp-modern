@@ -16,7 +16,8 @@ type User = {
 
 // Helper to check if user has a specific role
 const hasRole = (roles: string[], role: string) => roles?.includes(role) ?? false;
-const isAdmin = (roles: string[]) => hasRole(roles, 'ADMIN');
+// A Super Admin can do everything an Admin can.
+const isAdmin = (roles: string[]) => hasRole(roles, 'ADMIN') || hasRole(roles, 'SUPER_ADMIN');
 const isNiyazCoordinator = (roles: string[]) => hasRole(roles, 'NIYAZ_COORDINATOR');
 const isThaaliCoordinator = (roles: string[]) => hasRole(roles, 'THAALI_COORDINATOR');
 const isMenuCoordinator = (roles: string[]) => hasRole(roles, 'MENU_COORDINATOR');
@@ -32,8 +33,16 @@ const getNavItems = (roles: string[]): NavItem[] => {
   const thaaliCoord = isThaaliCoordinator(roles);
   const danaCoord = isDanaCoordinator(roles);
 
-  // Dashboard - visible to all admin panel users
-  items.push({ label: 'Dashboard', path: '/admin' });
+  // Finance figures are for the Super Admin and the department's own finance roles. Never plain Admin.
+  const superAdmin = hasRole(roles, 'SUPER_ADMIN');
+  const fmbFinance = superAdmin || hasRole(roles, 'FMB_TAKHMEEN') || hasRole(roles, 'FMB_TREASURER');
+  // Someone who holds only finance roles has nothing on the dashboard.
+  const financeOnly = fmbFinance && !roles.some((r) => !['USER', 'FMB_TAKHMEEN', 'FMB_TREASURER'].includes(r));
+
+  // Dashboard - visible to all other admin panel users
+  if (!financeOnly) {
+    items.push({ label: 'Dashboard', path: '/admin' });
+  }
 
   // Events section
   const eventChildren: { label: string; path: string }[] = [];
@@ -116,6 +125,14 @@ const getNavItems = (roles: string[]): NavItem[] => {
         { label: 'Family Members', path: '/admin/webinars/family-members' },
       ],
     });
+  }
+
+  if (fmbFinance) {
+    const financeChildren = [{ label: 'FMB Takhmeen', path: '/admin/finance/fmb' }];
+    if (superAdmin || hasRole(roles, 'FMB_TAKHMEEN')) {
+      financeChildren.push({ label: 'Takhmeen Form', path: '/admin/finance/fmb/entry' });
+    }
+    items.push({ label: 'Finance', children: financeChildren });
   }
 
   // Settings - admin only

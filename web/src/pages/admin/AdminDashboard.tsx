@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { api } from '../../api/client';
 
 type Event = {
@@ -17,7 +17,8 @@ type User = {
 
 // Role helpers
 const hasRole = (roles: string[], role: string) => roles?.includes(role) ?? false;
-const isAdmin = (roles: string[]) => hasRole(roles, 'ADMIN');
+// A Super Admin can do everything an Admin can.
+const isAdmin = (roles: string[]) => hasRole(roles, 'ADMIN') || hasRole(roles, 'SUPER_ADMIN');
 const isNiyazCoordinator = (roles: string[]) => hasRole(roles, 'NIYAZ_COORDINATOR');
 const isThaaliCoordinator = (roles: string[]) => hasRole(roles, 'THAALI_COORDINATOR');
 const isDanaCoordinator = (roles: string[]) => hasRole(roles, 'DANA_COORDINATOR');
@@ -29,9 +30,15 @@ export default function AdminDashboard() {
     staleTime: 1000 * 60 * 5,
   });
 
+  // Someone who holds only finance roles (Janab, the treasurer) has no events to see here.
+  const roles = user?.roles ?? [];
+  const financeOnly = roles.some((r) => ['FMB_TAKHMEEN', 'FMB_TREASURER'].includes(r))
+    && !roles.some((r) => !['USER', 'FMB_TAKHMEEN', 'FMB_TREASURER'].includes(r));
+
   const { data: events, isLoading } = useQuery<Event[]>({
     queryKey: ['admin-events'],
     queryFn: async () => (await api.get('/events')).data,
+    enabled: !!user && !financeOnly,
   });
 
   // Determine what event types the user can see/create based on roles
@@ -66,6 +73,10 @@ export default function AdminDashboard() {
 
   if (isLoading) {
     return <div className="text-gray-500">Loading...</div>;
+  }
+
+  if (financeOnly) {
+    return <Navigate to="/admin/finance/fmb" replace />;
   }
 
   return (

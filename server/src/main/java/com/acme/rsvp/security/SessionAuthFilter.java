@@ -98,7 +98,12 @@ public class SessionAuthFilter extends OncePerRequestFilter {
 					}
 
 					// Convert user roles to Spring Security authorities
-					var authorities = user.getRoles().stream()
+					// A Super Admin can do everything an Admin can.
+					var effectiveRoles = new java.util.HashSet<>(user.getRoles());
+					if (effectiveRoles.contains("SUPER_ADMIN")) {
+						effectiveRoles.add("ADMIN");
+					}
+					var authorities = effectiveRoles.stream()
 							.map(role -> new SimpleGrantedAuthority("ROLE_" + role))
 							.toList();
 					var auth = new UsernamePasswordAuthenticationToken(user, null, authorities);
