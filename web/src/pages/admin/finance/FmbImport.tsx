@@ -190,7 +190,7 @@ export default function FmbImport() {
                     </div>
                     <div className="mt-0.5 text-sm text-gray-500">Check a few rows and the totals against the sheet before importing.</div>
                     <label className="mt-2 flex items-center gap-2 text-sm text-gray-700">
-                      <input type="checkbox" className="h-4 w-4 rounded border-gray-300 text-purple-700 focus:ring-purple-500" checked={withPayments} onChange={(e) => setWithPayments(e.target.checked)} />
+                      <input type="checkbox" className="h-4 w-4 rounded border-gray-300 accent-purple-700 text-purple-700 focus:ring-purple-500" checked={withPayments} onChange={(e) => setWithPayments(e.target.checked)} />
                       Also bring in what has been received
                     </label>
                   </div>

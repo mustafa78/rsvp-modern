@@ -78,6 +78,7 @@ export default function FinanceShell({ fmb, title, subtitle, needsYear = true, c
         {fmb.department?.canPledge && <NavLink to={`/admin/finance/fmb/entry${q}`} className={tab}>Takhmeen Form</NavLink>}
         <NavLink to={`/admin/finance/fmb/contributions${q}`} className={tab}>Fateha thaali and hoob</NavLink>
         <NavLink to={`/admin/finance/fmb/summary${q}`} className={tab}>Summary</NavLink>
+        {fmb.department?.canCollect && <NavLink to={`/admin/finance/fmb/reminders${q}`} className={tab}>Reminders</NavLink>}
         {fmb.department?.canManage && <NavLink to={`/admin/finance/fmb/years${q}`} className={tab}>Years</NavLink>}
         {fmb.department?.canManage && <NavLink to={`/admin/finance/fmb/import${q}`} className={tab}>Import</NavLink>}
       </nav>

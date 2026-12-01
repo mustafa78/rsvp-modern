@@ -23,6 +23,9 @@ public class FinanceDepartment {
   private String collectRole;
   @Column(nullable = false)
   private boolean active = true;
+  /** How families should pay, as shown in reminder emails. */
+  @Column(name = "payment_instructions", length = 1000)
+  private String paymentInstructions;
 
   public Long getId() { return id; }
   public String getCode() { return code; }
@@ -35,4 +38,6 @@ public class FinanceDepartment {
   public void setCollectRole(String collectRole) { this.collectRole = collectRole; }
   public boolean isActive() { return active; }
   public void setActive(boolean active) { this.active = active; }
+  public String getPaymentInstructions() { return paymentInstructions; }
+  public void setPaymentInstructions(String paymentInstructions) { this.paymentInstructions = paymentInstructions; }
 }

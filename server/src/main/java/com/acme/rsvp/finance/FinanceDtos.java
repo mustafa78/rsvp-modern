@@ -113,6 +113,18 @@ public final class FinanceDtos {
   public record Summary(YearDto year, int families, Position takhmeen, Position zabihat, Position other, Position total,
       List<StatusCount> statuses, List<MethodTotal> byMethod) {}
 
+  /* ------------------------------------------------------------------ reminders */
+
+  /** One family with a balance due. due covers takhmeen, Zabihat and that family's one-off contributions. */
+  public record ReminderRow(Long personId, String itsNumber, String name, String email, BigDecimal due,
+      OffsetDateTime lastRemindedAt, int timesReminded) {}
+
+  public record ReminderPreview(YearDto year, boolean emailReady, String howToPay, List<ReminderRow> families) {}
+
+  public record SendRemindersRequest(@NotEmpty List<Long> personIds, @Size(max = 1000) String howToPay) {}
+
+  public record SendRemindersResult(int sent, List<String> failed, int skipped) {}
+
   public record AuditDto(Long id, String entity, Long entityId, String action, String before, String after,
       String actor, OffsetDateTime at) {}
 }

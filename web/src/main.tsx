@@ -51,6 +51,7 @@ import FmbImport from './pages/admin/finance/FmbImport'
 import FmbFamilyAccount from './pages/admin/finance/FmbFamilyAccount'
 import FmbContributions from './pages/admin/finance/FmbContributions'
 import FmbSummary from './pages/admin/finance/FmbSummary'
+import FmbReminders from './pages/admin/finance/FmbReminders'
 import './styles/index.css'
 
 const router = createBrowserRouter([
@@ -108,6 +109,7 @@ const router = createBrowserRouter([
           { path: 'finance/fmb/family/:personId', element: <FmbFamilyAccount /> },
           { path: 'finance/fmb/contributions', element: <FmbContributions /> },
           { path: 'finance/fmb/summary', element: <FmbSummary /> },
+          { path: 'finance/fmb/reminders', element: <FmbReminders /> },
         ],
       },
       { path: 'login', element: <Login /> },

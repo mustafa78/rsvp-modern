@@ -17,7 +17,10 @@ import com.acme.rsvp.finance.FinanceDtos.ContributionTypeDto;
 import com.acme.rsvp.finance.FinanceDtos.FamilyAccount;
 import com.acme.rsvp.finance.FinanceDtos.PaymentDto;
 import com.acme.rsvp.finance.FinanceDtos.RecordPaymentRequest;
+import com.acme.rsvp.finance.FinanceDtos.ReminderPreview;
 import com.acme.rsvp.finance.FinanceDtos.SaveContributionRequest;
+import com.acme.rsvp.finance.FinanceDtos.SendRemindersRequest;
+import com.acme.rsvp.finance.FinanceDtos.SendRemindersResult;
 import com.acme.rsvp.finance.FinanceDtos.Summary;
 import com.acme.rsvp.finance.FinanceDtos.VoidRequest;
 import com.acme.rsvp.model.Person;
@@ -31,8 +34,11 @@ public class FinanceCollectionController {
 
   private final FinanceCollectionService collection;
 
-  public FinanceCollectionController(FinanceCollectionService collection) {
+  private final FinanceReminderService reminders;
+
+  public FinanceCollectionController(FinanceCollectionService collection, FinanceReminderService reminders) {
     this.collection = collection;
+    this.reminders = reminders;
   }
 
   @GetMapping("/{dept}/years/{yearId}/families/{personId}")
@@ -80,6 +86,18 @@ public class FinanceCollectionController {
   public void deleteContribution(@AuthenticationPrincipal Person actor, @PathVariable String dept,
       @PathVariable Long contributionId) {
     collection.deleteContribution(actor, dept, contributionId);
+  }
+
+  @GetMapping("/{dept}/years/{yearId}/reminders/preview")
+  public ReminderPreview reminderPreview(@AuthenticationPrincipal Person actor, @PathVariable String dept,
+      @PathVariable Long yearId) {
+    return reminders.preview(actor, dept, yearId);
+  }
+
+  @PostMapping("/{dept}/years/{yearId}/reminders/send")
+  public SendRemindersResult sendReminders(@AuthenticationPrincipal Person actor, @PathVariable String dept,
+      @PathVariable Long yearId, @Valid @RequestBody SendRemindersRequest req) {
+    return reminders.send(actor, dept, yearId, req);
   }
 
   @GetMapping("/{dept}/years/{yearId}/summary")
