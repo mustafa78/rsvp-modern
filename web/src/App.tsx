@@ -59,7 +59,7 @@ export default function App() {
 
   // Check if user has any admin role
   const hasAdminRole = user?.roles?.some(role =>
-    ['SUPER_ADMIN', 'ADMIN', 'NIYAZ_COORDINATOR', 'THAALI_COORDINATOR', 'MENU_COORDINATOR', 'SHOPPING_COORDINATOR', 'DANA_COORDINATOR', 'WEBINAR_COORDINATOR'].includes(role)
+    ['SUPER_ADMIN', 'FMB_TAKHMEEN', 'FMB_TREASURER', 'ADMIN', 'NIYAZ_COORDINATOR', 'THAALI_COORDINATOR', 'MENU_COORDINATOR', 'SHOPPING_COORDINATOR', 'DANA_COORDINATOR', 'WEBINAR_COORDINATOR'].includes(role)
   );
 
   // User dropdown state - must be declared before any conditional returns (Rules of Hooks)

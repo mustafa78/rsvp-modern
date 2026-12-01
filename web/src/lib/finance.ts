@@ -1,0 +1,103 @@
+import { useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
+import { api } from '../api/client';
+
+export type FinanceDepartment = { code: string; name: string; canPledge: boolean; canCollect: boolean; canManage: boolean };
+
+export type FinanceYear = {
+  id: number;
+  label: string;
+  startsOn: string;
+  endsOn: string;
+  firstUnitRate: number;
+  multiUnitRate: number;
+  status: 'DRAFT' | 'OPEN' | 'CLOSED';
+};
+
+export type Pledge = {
+  units: number | null;
+  calculatedAmount: number | null;
+  amount: number;
+  overrideReason: string | null;
+  note: string | null;
+  pledgedOn: string;
+  imported: boolean;
+};
+
+export type FamilyRow = {
+  personId: number;
+  itsNumber: string;
+  name: string;
+  active: boolean;
+  lastYearTakhmeen: Pledge | null;
+  takhmeen: Pledge | null;
+  zabihat: Pledge | null;
+  status: 'NOT_DONE' | 'DONE';
+};
+
+export type FamiliesResponse = {
+  year: FinanceYear;
+  previousYearLabel: string | null;
+  totals: { families: number; done: number; takhmeenTotal: number; zabihatTotal: number };
+  families: FamilyRow[];
+};
+
+export const FINANCE_ROLES = ['FMB_TAKHMEEN', 'FMB_TREASURER'];
+
+export function money(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '–';
+  return value.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 2 });
+}
+
+/** Whole numbers show without decimals: 3, not 3.00. */
+export function unitsText(units: number | null | undefined): string {
+  if (units === null || units === undefined) return 'Custom';
+  return Number.isInteger(units) ? String(units) : String(units);
+}
+
+/**
+ * The unit rule, the same as on the server: one unit is the first-unit rate, two or more are the
+ * multi-unit rate each. Returns null when the rule does not apply (no units or a fraction).
+ */
+export function ruleAmount(year: FinanceYear, units: number | null): number | null {
+  if (units === null || !Number.isInteger(units) || units < 1) return null;
+  return units === 1 ? year.firstUnitRate : units * year.multiUnitRate;
+}
+
+export function ruleText(year: FinanceYear): string {
+  return `1 unit = ${money(year.firstUnitRate)} · 2 or more = units × ${money(year.multiUnitRate)}`;
+}
+
+/** The FMB department as this user may use it, its years, and the year picked in the address bar. */
+export function useFmb() {
+  const [params, setParams] = useSearchParams();
+  const departments = useQuery<FinanceDepartment[]>({
+    queryKey: ['finance-departments'],
+    queryFn: async () => (await api.get('/finance/departments')).data,
+    retry: false,
+  });
+  const years = useQuery<FinanceYear[]>({
+    queryKey: ['finance-years', 'FMB'],
+    queryFn: async () => (await api.get('/finance/FMB/years')).data,
+    retry: false,
+  });
+  const wanted = Number(params.get('year'));
+  const year =
+    years.data?.find((y) => y.id === wanted) ??
+    years.data?.find((y) => y.status === 'OPEN') ??
+    years.data?.[0] ??
+    null;
+  const setYear = (id: number) => {
+    const next = new URLSearchParams(params);
+    next.set('year', String(id));
+    setParams(next, { replace: true });
+  };
+  return {
+    department: departments.data?.find((d) => d.code === 'FMB') ?? null,
+    years: years.data ?? [],
+    year,
+    setYear,
+    isLoading: departments.isLoading || years.isLoading,
+    error: departments.error ?? years.error,
+  };
+}

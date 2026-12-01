@@ -44,6 +44,10 @@ import CreateWebinar from './pages/admin/webinars/CreateWebinar'
 import WebinarAttendees from './pages/admin/webinars/WebinarAttendees'
 import FamilyMembers from './pages/admin/webinars/FamilyMembers'
 import WebinarReport from './pages/admin/webinars/WebinarReport'
+import FmbTakhmeenList from './pages/admin/finance/FmbTakhmeenList'
+import FmbTakhmeenEntry from './pages/admin/finance/FmbTakhmeenEntry'
+import FmbYears from './pages/admin/finance/FmbYears'
+import FmbImport from './pages/admin/finance/FmbImport'
 import './styles/index.css'
 
 const router = createBrowserRouter([
@@ -94,6 +98,10 @@ const router = createBrowserRouter([
           { path: 'webinars/:id/attendees', element: <WebinarAttendees /> },
           { path: 'webinars/:id/report', element: <WebinarReport /> },
           { path: 'webinars/:id/edit', element: <CreateWebinar /> },
+          { path: 'finance/fmb', element: <FmbTakhmeenList /> },
+          { path: 'finance/fmb/entry', element: <FmbTakhmeenEntry /> },
+          { path: 'finance/fmb/years', element: <FmbYears /> },
+          { path: 'finance/fmb/import', element: <FmbImport /> },
         ],
       },
       { path: 'login', element: <Login /> },

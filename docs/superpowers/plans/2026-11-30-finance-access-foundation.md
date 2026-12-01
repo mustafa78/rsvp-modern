@@ -83,3 +83,33 @@ Tests (as Admin → 403 and nothing changed; as Super Admin → 200):
 - `./gradlew test` (all existing tests plus the new ones).
 - `npx tsc --noEmit` shows only the 13 older errors; `npm run build` succeeds.
 - Local run: log in as an Admin and as the Super Admin and try the Users and Roles pages.
+
+---
+
+# Part B — Finance foundation and takhmeen (as built)
+
+**Goal:** Janab records takhmeen in the app and the figures are visible only to FMB finance roles and the Super Admin. No payments yet (Stage 2).
+
+## What was built
+
+- **V40** `finance_departments` (seeded with FMB), `finance_years`, `finance_pledges`, `finance_audit_log`.
+- **Package `com.acme.rsvp.finance`:** entities and repositories, `FinanceAccess` (department and capability checks, changed-password rule), `FinanceService` (years, the unit rule, pledges, family list, import, audit view), `FinanceAuditService`, `FinanceController`.
+- **Security:** `/api/finance/**` → `SUPER_ADMIN`, `FMB_TAKHMEEN`, `FMB_TREASURER` in `WebSecurityConfig`, placed before the `ADMIN` default. `ConflictException` → 409.
+- **API:** `GET /departments`; `GET|POST /{dept}/years`, `PUT /{dept}/years/{id}`, `POST .../open|close`; `GET /{dept}/years/{id}/families`; `PUT|DELETE /{dept}/years/{id}/families/{personId}/pledges/{kind}`; `POST /{dept}/years/{id}/import`; `GET /{dept}/audit`.
+- **Frontend** (`web/src/pages/admin/finance/`, `lib/finance.ts`): takhmeen list with Excel export, Janab's entry screen, years page, spreadsheet import; "Finance" in the admin menu; finance-only users skip the dashboard.
+
+## Differences from the spec
+
+- Import brings in pledges only. Opening payments wait for the payments table in Stage 2; the import can be re-run then.
+- A family row with no units and a zero amount in the sheet is left as "not done", not imported as a takhmeen of $0.
+- The takhmeen list shows Done / Not done yet. Paid, part paid and balance arrive with Stage 2.
+- Filtering and search happen in the browser (about 140 rows), so the families endpoint takes no filter.
+- Added `DELETE` of a pledge, to undo an entry made for the wrong family.
+- An unknown department answers 404 to a finance role, not 403.
+
+## Verification
+
+- 105 backend tests pass, 17 of them in `finance/FinanceTest.java`; `EndpointAccessTest` lists every finance endpoint with `ADMIN` refused.
+- Live run against the local server with invented figures as Super Admin, Janab, treasurer and Admin.
+- The import's reading rules were run against the real workbook, printing totals only: `1447-48 Takhmeen` gives 95 families and $123,871, equal to the sheet's subtotal; `1446-47 Takhmeen` reconciles once its two rows without an ITS are added.
+- Not done: clicking through the screens in a browser.

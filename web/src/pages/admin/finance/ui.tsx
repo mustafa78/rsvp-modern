@@ -1,0 +1,145 @@
+import { ReactNode } from 'react';
+
+// The shared look of the finance screens: one card, one set of buttons, one status pill, one table
+// style. Kept here so the four screens stay consistent with each other.
+
+export const card = 'rounded-2xl border border-gray-200 bg-white shadow-sm';
+
+const focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600';
+const btnBase = `inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${focus}`;
+
+export const btn = {
+  primary: `${btnBase} bg-purple-700 text-white shadow-sm hover:bg-purple-800`,
+  secondary: `${btnBase} border border-gray-300 bg-white text-gray-700 shadow-sm hover:bg-gray-50`,
+  danger: `${btnBase} bg-red-600 text-white shadow-sm hover:bg-red-700`,
+  quiet: `rounded text-sm font-medium text-purple-700 hover:text-purple-900 hover:underline disabled:text-gray-400 disabled:no-underline ${focus}`,
+};
+
+/** Inputs on these screens. Written out in full (not the app's .input) so an icon or a $ can sit inside the left edge. */
+export const field = 'h-11 w-full rounded-xl border border-gray-300 bg-white px-3 text-base text-gray-900 placeholder:text-gray-400 focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100';
+export const label = 'block text-sm font-medium text-gray-700';
+
+export const table = {
+  wrap: `${card} overflow-hidden`,
+  head: 'border-b border-gray-200 bg-gray-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500',
+  th: 'whitespace-nowrap px-4 py-3',
+  body: 'divide-y divide-gray-100',
+  row: 'transition-colors hover:bg-purple-50/40',
+  td: 'px-4 py-3',
+  empty: 'px-4 py-12 text-center text-sm text-gray-500',
+};
+
+type Tone = 'green' | 'amber' | 'gray' | 'red' | 'purple';
+
+const PILL: Record<Tone, string> = {
+  green: 'bg-emerald-50 text-emerald-800 ring-emerald-600/20',
+  amber: 'bg-amber-50 text-amber-800 ring-amber-600/20',
+  gray: 'bg-gray-50 text-gray-600 ring-gray-500/20',
+  red: 'bg-red-50 text-red-700 ring-red-600/20',
+  purple: 'bg-purple-50 text-purple-800 ring-purple-600/20',
+};
+const DOT: Record<Tone, string> = {
+  green: 'bg-emerald-500', amber: 'bg-amber-500', gray: 'bg-gray-400', red: 'bg-red-500', purple: 'bg-purple-500',
+};
+
+export function StatusPill({ tone, children }: { tone: Tone; children: ReactNode }) {
+  return (
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${PILL[tone]}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${DOT[tone]}`} aria-hidden="true" />
+      {children}
+    </span>
+  );
+}
+
+export const YEAR_TONE = { OPEN: 'green', DRAFT: 'amber', CLOSED: 'gray' } as const;
+export const yearStatusText = (s: 'OPEN' | 'DRAFT' | 'CLOSED') => s.charAt(0) + s.slice(1).toLowerCase();
+
+const NOTICE: Record<'info' | 'warn' | 'error' | 'success', { box: string; icon: ReactNode }> = {
+  info: { box: 'border-gray-200 bg-white text-gray-700', icon: <path d="M12 8h.01M11 12h1v4h1M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /> },
+  warn: { box: 'border-amber-200 bg-amber-50 text-amber-900', icon: <path d="M12 9v4m0 4h.01M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z" /> },
+  error: { box: 'border-red-200 bg-red-50 text-red-800', icon: <path d="M12 8v5m0 3h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /> },
+  success: { box: 'border-emerald-200 bg-emerald-50 text-emerald-900', icon: <path d="m8.5 12.5 2.5 2.5 4.5-5M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /> },
+};
+
+/** A message strip with an icon. Errors are announced to screen readers. */
+export function Notice({ tone = 'info', title, children }: { tone?: keyof typeof NOTICE; title?: string; children?: ReactNode }) {
+  return (
+    <div className={`flex gap-3 rounded-xl border px-4 py-3 text-sm ${NOTICE[tone].box}`} role={tone === 'error' ? 'alert' : 'status'}>
+      <Svg className="mt-0.5 h-5 w-5 flex-shrink-0">{NOTICE[tone].icon}</Svg>
+      <div className="min-w-0">
+        {title && <div className="font-semibold">{title}</div>}
+        {children && <div className={title ? 'mt-0.5' : ''}>{children}</div>}
+      </div>
+    </div>
+  );
+}
+
+/** A family's initials in a soft circle, so rows are easier to tell apart at a glance. */
+export function Avatar({ name, size = 'md' }: { name: string; size?: 'md' | 'lg' }) {
+  const words = name.replace(/[^\p{L}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+  const initials = ((words[0]?.[0] ?? '') + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase();
+  return (
+    <span aria-hidden="true"
+      className={`inline-flex flex-shrink-0 items-center justify-center rounded-full bg-purple-50 font-semibold text-purple-700 ring-1 ring-inset ring-purple-100 ${size === 'lg' ? 'h-12 w-12 text-base' : 'h-9 w-9 text-xs'}`}>
+      {initials || '–'}
+    </span>
+  );
+}
+
+export function ProgressBar({ done, total, className = '' }: { done: number; total: number; className?: string }) {
+  const pct = total > 0 ? Math.round((100 * done) / total) : 0;
+  return (
+    <div className={`h-1.5 overflow-hidden rounded-full bg-gray-100 ${className}`} role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}
+      aria-label={`${done} of ${total} families done`}>
+      <div className="h-full rounded-full bg-emerald-500 transition-[width] duration-300" style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
+/** A choice of a few options shown side by side, with an optional count on each. */
+export function Segmented<T extends string>({ value, onChange, options, label: ariaLabel }: {
+  value: T; onChange: (v: T) => void; options: { value: T; label: string; count?: number }[]; label: string;
+}) {
+  return (
+    <div className="inline-flex rounded-lg bg-gray-100 p-1" role="group" aria-label={ariaLabel}>
+      {options.map((o) => {
+        const active = o.value === value;
+        return (
+          <button key={o.value} type="button" aria-pressed={active} onClick={() => onChange(o.value)}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${focus} ${active ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>
+            {o.label}
+            {o.count !== undefined && (
+              <span className={`rounded-full px-1.5 text-xs tabular-nums ${active ? 'bg-purple-100 text-purple-800' : 'bg-gray-200 text-gray-600'}`}>{o.count}</span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** "2026-03-21" as "Mar 21, 2026", read as a local date so it never slips a day. */
+export function dateText(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y || !m || !d) return iso;
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function Svg({ children, className = 'h-4 w-4' }: { children: ReactNode; className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {children}
+    </svg>
+  );
+}
+
+type IconProps = { className?: string };
+export const SearchIcon = (p: IconProps) => <Svg {...p}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></Svg>;
+export const DownloadIcon = (p: IconProps) => <Svg {...p}><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14" /></Svg>;
+export const UploadIcon = (p: IconProps) => <Svg {...p}><path d="M12 16V5m0 0-4 4m4-4 4 4M5 20h14" /></Svg>;
+export const PlusIcon = (p: IconProps) => <Svg {...p}><path d="M12 5v14M5 12h14" /></Svg>;
+export const MinusIcon = (p: IconProps) => <Svg {...p}><path d="M5 12h14" /></Svg>;
+export const CheckIcon = (p: IconProps) => <Svg {...p}><path d="m5 12.5 4.5 4.5L19 7.5" /></Svg>;
+export const ArrowRightIcon = (p: IconProps) => <Svg {...p}><path d="M5 12h14m0 0-5-5m5 5-5 5" /></Svg>;
+export const LockIcon = (p: IconProps) => <Svg {...p}><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></Svg>;
+export const CalendarIcon = (p: IconProps) => <Svg {...p}><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M8 3v4m8-4v4M4 10h16" /></Svg>;

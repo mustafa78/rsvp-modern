@@ -137,6 +137,12 @@ public class WebSecurityConfig {
 	        // ---- User list, read only: a Niyaz coordinator picks the event host from it
 	        .requestMatchers(HttpMethod.GET, "/api/admin/users").hasAnyRole(ADMIN, NIYAZ)
 
+	        // ---- Finance: never ADMIN. Only a department's own finance roles and the Super Admin.
+	        //      A Super Admin also carries ROLE_ADMIN, so this rule must name SUPER_ADMIN, not ADMIN.
+	        //      The service then checks which department the caller belongs to (FinanceAccess).
+	        //      Add each new department's roles here.
+	        .requestMatchers("/api/finance/**").hasAnyRole("SUPER_ADMIN", "FMB_TAKHMEEN", "FMB_TREASURER")
+
 	        // ---- Everything else under /api is ADMIN only: users, roles, pickup zone changes,
 	        //      and any endpoint added later without a rule of its own.
 	        .requestMatchers("/api/**").hasRole(ADMIN)
