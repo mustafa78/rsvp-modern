@@ -19,6 +19,10 @@ public class Role extends Auditable {
     @Column(name = "active", nullable = false)
     private boolean active = true;
 
+    /** Only a Super Admin may give, remove or edit a protected role. */
+    @Column(name = "protected_role", nullable = false)
+    private boolean protectedRole = false;
+
     // Getters and setters
     public Long getId() {
         return id;
@@ -50,5 +54,13 @@ public class Role extends Auditable {
 
     public void setActive(boolean active) {
         this.active = active;
+    }
+
+    public boolean isProtectedRole() {
+        return protectedRole;
+    }
+
+    public void setProtectedRole(boolean protectedRole) {
+        this.protectedRole = protectedRole;
     }
 }

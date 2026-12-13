@@ -1,19 +1,20 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../api/client';
-import { BanIcon, CheckCircleIcon, EditIcon, iconAction } from '../../../components/ActionIcons';
+import { BanIcon, CheckCircleIcon, EditIcon, LockIcon, iconAction } from '../../../components/ActionIcons';
 
 type Role = {
   id: number;
   name: string;
   description: string | null;
   active: boolean;
+  protectedRole: boolean;
   createdAt: string | null;
   updatedAt: string | null;
 };
 
 // System roles that cannot be deactivated
-const SYSTEM_ROLES = ['USER', 'SUPER_USER', 'ADMIN'];
+const SYSTEM_ROLES = ['USER', 'SUPER_USER', 'ADMIN', 'SUPER_ADMIN'];
 
 export default function RoleManagement() {
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -22,6 +23,14 @@ export default function RoleManagement() {
   const [editForm, setEditForm] = useState({ description: '' });
   const [error, setError] = useState<string | null>(null);
   const queryClient = useQueryClient();
+
+  // Protected roles can only be edited by a Super Admin, and never deactivated. The server enforces this.
+  const { data: me } = useQuery<{ roles: string[] }>({
+    queryKey: ['me'],
+    queryFn: () => api.me() as Promise<{ roles: string[] }>,
+    staleTime: 1000 * 60 * 5,
+  });
+  const isSuperAdmin = me?.roles?.includes('SUPER_ADMIN') ?? false;
 
   const { data: roles, isLoading, isError, error: queryError } = useQuery<Role[]>({
     queryKey: ['roles'],
@@ -259,6 +268,9 @@ export default function RoleManagement() {
                       {isSystemRole(role.name) && (
                         <span className="ml-2 text-xs text-gray-400">(System)</span>
                       )}
+                      {role.protectedRole && (
+                        <span className="ml-2 text-xs text-gray-500" title="Only the Super Admin can give, remove or change this role.">(Protected)</span>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-gray-600 text-sm">
                       {role.description || <span className="text-gray-400 italic">No description</span>}
@@ -271,10 +283,16 @@ export default function RoleManagement() {
                     </td>
                     <td className="py-3 px-4 text-center">
                       <div className="flex items-center justify-center gap-1">
-                        <button type="button" onClick={() => startEdit(role)} className={iconAction()} title={`Edit role ${role.name}`} aria-label={`Edit role ${role.name}`}>
-                          <EditIcon />
-                        </button>
-                        {!isSystemRole(role.name) && (
+                        {role.protectedRole && !isSuperAdmin ? (
+                          <span className="inline-flex p-1.5 text-gray-400" title="Only the Super Admin can change this role." aria-label="Only the Super Admin can change this role.">
+                            <LockIcon />
+                          </span>
+                        ) : (
+                          <button type="button" onClick={() => startEdit(role)} className={iconAction()} title={`Edit role ${role.name}`} aria-label={`Edit role ${role.name}`}>
+                            <EditIcon />
+                          </button>
+                        )}
+                        {!isSystemRole(role.name) && !role.protectedRole && (
                           <button type="button" onClick={() => deactivateMutation.mutate(role.id)} className={iconAction('red')} title={`Deactivate role ${role.name}`} aria-label={`Deactivate role ${role.name}`} disabled={deactivateMutation.isPending}>
                             <BanIcon />
                           </button>

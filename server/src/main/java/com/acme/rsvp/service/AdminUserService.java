@@ -32,23 +32,32 @@ public class AdminUserService {
     private final PickupZoneRepository pickupZoneRepository;
     private final FamilyMemberRepository familyMemberRepository;
     private final PasswordEncoder passwordEncoder;
+    private final ProtectedRoleGuard guard;
 
     public AdminUserService(PersonRepository personRepository, PickupZoneRepository pickupZoneRepository,
-            FamilyMemberRepository familyMemberRepository, PasswordEncoder passwordEncoder) {
+            FamilyMemberRepository familyMemberRepository, PasswordEncoder passwordEncoder,
+            ProtectedRoleGuard guard) {
         this.personRepository = personRepository;
         this.pickupZoneRepository = pickupZoneRepository;
         this.familyMemberRepository = familyMemberRepository;
         this.passwordEncoder = passwordEncoder;
+        this.guard = guard;
     }
 
-    public List<UserListDto> listAllUsers() {
+    public List<UserListDto> listAllUsers(Person actor) {
+        Set<String> protectedNames = guard.protectedRoleNames();
+        Set<String> hidden = guard.hiddenRoleNames(actor);
+        boolean superAdmin = guard.isSuperAdmin(actor);
         return personRepository.findAll().stream()
-                .map(this::toDto)
+                .map(p -> toDto(p, protectedNames, hidden, superAdmin))
                 .toList();
     }
 
     @Transactional
-    public UserListDto createUser(CreateUserRequest request) {
+    public UserListDto createUser(Person actor, CreateUserRequest request) {
+        // A new account starts with no roles, so any protected role requested is one being given.
+        guard.checkRoleChange(actor, Set.of(), request.roles() == null ? Set.of() : request.roles());
+
         // Check for duplicate ITS number
         if (personRepository.existsByItsNumber(request.itsNumber())) {
             throw new IllegalArgumentException("ITS number already exists: " + request.itsNumber());
@@ -99,39 +108,49 @@ public class AdminUserService {
         // Set HOF (default to true if not provided)
         person.setHof(request.isHof() == null || request.isHof());
 
-        return toDto(personRepository.save(person));
+        return toDto(actor, personRepository.save(person));
     }
 
-    public UserListDto getUser(Long id) {
+    public UserListDto getUser(Person actor, Long id) {
         Person person = personRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + id));
-        return toDto(person);
+        return toDto(actor, person);
     }
 
     @Transactional
-    public UserListDto updateRoles(Long id, UpdateRolesRequest request) {
+    public UserListDto updateRoles(Person actor, Long id, UpdateRolesRequest request) {
         Person person = personRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + id));
+        guard.checkCanChangeAccount(actor, person);
+        guard.checkRoleChange(actor, person.getRoles(), request.roles());
+        // Never leave the system without a Super Admin: nobody else could appoint one.
+        if (person.getRoles().contains(ProtectedRoleGuard.SUPER_ADMIN)
+                && !request.roles().contains(ProtectedRoleGuard.SUPER_ADMIN)
+                && personRepository.countByRole(ProtectedRoleGuard.SUPER_ADMIN) <= 1) {
+            throw new IllegalStateException("There must always be at least one Super Admin.");
+        }
         person.setRoles(new HashSet<>(request.roles()));
-        return toDto(personRepository.save(person));
+        return toDto(actor, personRepository.save(person));
     }
 
     @Transactional
-    public UserListDto updateStatus(Long id, UpdateStatusRequest request) {
+    public UserListDto updateStatus(Person actor, Long id, UpdateStatusRequest request) {
         Person person = personRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + id));
+        guard.checkCanChangeAccount(actor, person);
         person.setAccountStatus(request.status());
         // Reset failed login count if activating
         if (request.status() == AccountStatus.ACTIVE) {
             person.setFailedLoginCount(0);
         }
-        return toDto(personRepository.save(person));
+        return toDto(actor, personRepository.save(person));
     }
 
     @Transactional
-    public UserListDto updateUserInfo(Long id, UpdateUserInfoRequest request) {
+    public UserListDto updateUserInfo(Person actor, Long id, UpdateUserInfoRequest request) {
         Person person = personRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + id));
+        guard.checkCanChangeAccount(actor, person);
 
         // Check for duplicate email if changing
         if (!person.getEmail().equals(request.email()) && personRepository.existsByEmail(request.email())) {
@@ -156,13 +175,14 @@ public class AdminUserService {
             person.setHof(request.isHof());
         }
 
-        return toDto(personRepository.save(person));
+        return toDto(actor, personRepository.save(person));
     }
 
     @Transactional
-    public UserListDto updateUserType(Long id, UpdateUserTypeRequest request) {
+    public UserListDto updateUserType(Person actor, Long id, UpdateUserTypeRequest request) {
         Person person = personRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + id));
+        guard.checkCanChangeAccount(actor, person);
         person.setUserType(request.userType());
 
         if (request.accountExpiresAt() != null) {
@@ -171,24 +191,26 @@ public class AdminUserService {
             person.setAccountExpiresAt(calculateDefaultExpiration(request.userType()));
         }
 
-        return toDto(personRepository.save(person));
+        return toDto(actor, personRepository.save(person));
     }
 
     @Transactional
-    public UserListDto extendExpiration(Long id, ExtendExpirationRequest request) {
+    public UserListDto extendExpiration(Person actor, Long id, ExtendExpirationRequest request) {
         Person person = personRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + id));
+        guard.checkCanChangeAccount(actor, person);
         person.setAccountExpiresAt(request.newExpiresAt());
-        return toDto(personRepository.save(person));
+        return toDto(actor, personRepository.save(person));
     }
 
     @Transactional
-    public UserListDto convertToRegistered(Long id) {
+    public UserListDto convertToRegistered(Person actor, Long id) {
         Person person = personRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + id));
+        guard.checkCanChangeAccount(actor, person);
         person.setUserType(UserType.REGISTERED);
         person.setAccountExpiresAt(null);
-        return toDto(personRepository.save(person));
+        return toDto(actor, personRepository.save(person));
     }
 
     private Instant calculateDefaultExpiration(UserType userType) {
@@ -199,7 +221,18 @@ public class AdminUserService {
         };
     }
 
-    private UserListDto toDto(Person p) {
+    private UserListDto toDto(Person actor, Person p) {
+        return toDto(p, guard.protectedRoleNames(), guard.hiddenRoleNames(actor), guard.isSuperAdmin(actor));
+    }
+
+    /**
+     * What the actor is shown of an account. Roles the actor may not see are left out, and
+     * {@code locked} says the account is out of the actor's reach without saying why.
+     */
+    private UserListDto toDto(Person p, Set<String> protectedNames, Set<String> hidden, boolean superAdmin) {
+        Set<String> shown = new HashSet<>(p.getRoles());
+        shown.removeAll(hidden);
+        boolean locked = !superAdmin && p.getRoles().stream().anyMatch(protectedNames::contains);
         return new UserListDto(
                 p.getId(),
                 p.getItsNumber(),
@@ -207,7 +240,8 @@ public class AdminUserService {
                 p.getLastName(),
                 p.getEmail(),
                 p.getPhone(),
-                p.getRoles(),
+                shown,
+                locked,
                 p.getAccountStatus(),
                 p.getUserType(),
                 p.getAccountExpiresAt(),
