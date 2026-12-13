@@ -33,14 +33,15 @@ public final class FinanceDtos {
   /**
    * One head of family for a year. balance is takhmeen plus Zabihat less what has been paid; a
    * negative balance is a credit. status is NOT_DONE (no takhmeen yet), UNPAID, PART_PAID or PAID.
+   * checksHeld is post-dated checks held towards takhmeen and Zabihat; it is not taken off the balance.
    */
   public record FamilyRow(Long personId, String itsNumber, String name, boolean active,
       PledgeDto lastYearTakhmeen, PledgeDto takhmeen, PledgeDto zabihat,
-      BigDecimal takhmeenPaid, BigDecimal zabihatPaid, BigDecimal balance, String status) {}
+      BigDecimal takhmeenPaid, BigDecimal zabihatPaid, BigDecimal balance, String status, BigDecimal checksHeld) {}
 
   /** outstanding adds up balances still due; credits are not taken off it. */
   public record Totals(int families, int done, BigDecimal takhmeenTotal, BigDecimal zabihatTotal,
-      BigDecimal collected, BigDecimal outstanding) {}
+      BigDecimal collected, BigDecimal outstanding, BigDecimal checksHeld) {}
 
   public record FamiliesResponse(YearDto year, String previousYearLabel, Totals totals, List<FamilyRow> families) {}
 
@@ -63,7 +64,8 @@ public final class FinanceDtos {
 
   public record PaymentDto(Long id, Long personId, String payer, String kind, Long contributionId, String contributionName,
       LocalDate paidOn, String method, String reference, BigDecimal amount, String note, boolean imported,
-      String recordedBy, OffsetDateTime recordedAt, boolean voided, String voidReason, String voidedBy) {}
+      String recordedBy, OffsetDateTime recordedAt, boolean voided, String voidReason, String voidedBy,
+      boolean fromCheck) {}
 
   /** One part of a payment: how much of it goes to takhmeen, Zabihat, or a named contribution. */
   public record PaymentLine(
@@ -101,7 +103,7 @@ public final class FinanceDtos {
   public record FamilyAccount(YearDto year, Long personId, String itsNumber, String name,
       PledgeDto takhmeen, PledgeDto zabihat, BigDecimal takhmeenPaid, BigDecimal zabihatPaid,
       BigDecimal takhmeenBalance, BigDecimal zabihatBalance, String status,
-      List<PaymentDto> payments, List<ContributionDto> contributions) {}
+      List<PaymentDto> payments, List<ContributionDto> contributions, List<CheckDto> checks) {}
 
   /** pledged, collected, and what is still due (credits are not taken off it). */
   public record Position(BigDecimal pledged, BigDecimal collected, BigDecimal outstanding) {}
@@ -113,11 +115,38 @@ public final class FinanceDtos {
   public record Summary(YearDto year, int families, Position takhmeen, Position zabihat, Position other, Position total,
       List<StatusCount> statuses, List<MethodTotal> byMethod) {}
 
+  /* ------------------------------------------------------------------ post-dated checks */
+
+  /** status is HELD, DEPOSITED, RETURNED or CANCELLED. closeReason is set for the last two. */
+  public record CheckDto(Long id, Long personId, String itsNumber, String name, String kind, Long contributionId,
+      String contributionName, LocalDate checkDate, String checkNumber, BigDecimal amount, String note, String status,
+      LocalDate depositedOn, String closeReason, String recordedBy, OffsetDateTime recordedAt) {}
+
+  public record CheckLine(
+      @NotNull LocalDate checkDate,
+      @Size(max = 50) String checkNumber,
+      @NotNull @DecimalMin("0.01") BigDecimal amount) {}
+
+  /** The checks one family handed over, all towards the same thing. */
+  public record SaveChecksRequest(
+      @NotNull Long personId,
+      @NotBlank String kind,
+      Long contributionId,
+      @Size(max = 500) String note,
+      @NotEmpty @Valid List<CheckLine> checks) {}
+
+  public record DepositChecksRequest(@NotEmpty List<Long> ids, LocalDate depositedOn) {}
+
+  public record OptionalReason(@Size(max = 200) String reason) {}
+
+  /** Held checks whose date has come. */
+  public record ChecksDue(int count, BigDecimal amount) {}
+
   /* ------------------------------------------------------------------ reminders */
 
   /** One family with a balance due. due covers takhmeen, Zabihat and that family's one-off contributions. */
   public record ReminderRow(Long personId, String itsNumber, String name, String email, BigDecimal due,
-      OffsetDateTime lastRemindedAt, int timesReminded) {}
+      OffsetDateTime lastRemindedAt, int timesReminded, BigDecimal checksHeld) {}
 
   public record ReminderPreview(YearDto year, boolean emailReady, String howToPay, List<ReminderRow> families) {}
 

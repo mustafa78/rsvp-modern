@@ -7,7 +7,7 @@ import { errMsg } from '../../../lib/webinars';
 import FinanceShell from './FinanceShell';
 import { Avatar, Notice, btn, card, field, label, table } from './ui';
 
-type Row = { personId: number; itsNumber: string; name: string; email: string | null; due: number; lastRemindedAt: string | null; timesReminded: number };
+type Row = { personId: number; itsNumber: string; name: string; email: string | null; due: number; checksHeld: number; lastRemindedAt: string | null; timesReminded: number };
 type Preview = { emailReady: boolean; howToPay: string | null; families: Row[] };
 type Result = { sent: number; failed: string[]; skipped: number };
 
@@ -177,7 +177,10 @@ export default function FmbReminders() {
                         </div>
                       </td>
                       <td className={`${table.td} text-gray-600`}>{r.email ?? <span className="text-amber-700">No email address</span>}</td>
-                      <td className={`${table.td} text-right font-semibold tabular-nums text-gray-900`}>{money(r.due)}</td>
+                      <td className={`${table.td} text-right tabular-nums`}>
+                        <span className="font-semibold text-gray-900">{money(r.due)}</span>
+                        {r.checksHeld > 0 && <div className="whitespace-nowrap text-xs text-gray-500">{money(r.checksHeld)} in checks held</div>}
+                      </td>
                       <td className={`${table.td} whitespace-nowrap text-gray-600`}>
                         {r.lastRemindedAt
                           ? <>{whenText(r.lastRemindedAt)}{r.timesReminded > 1 && <span className="ml-1.5 text-xs text-gray-400">({r.timesReminded} times)</span>}</>

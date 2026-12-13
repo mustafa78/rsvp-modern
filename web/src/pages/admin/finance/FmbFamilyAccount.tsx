@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../api/client';
-import { FamilyAccount, Pledge, STATUS_TEXT, STATUS_TONE, money, unitsText, useFmb } from '../../../lib/finance';
+import { FamilyAccount, Pledge, STATUS_TEXT, STATUS_TONE, money, todayIso, unitsText, useFmb } from '../../../lib/finance';
 import { errMsg } from '../../../lib/webinars';
 import FinanceShell from './FinanceShell';
+import { CheckForm, CheckTable, isReady } from './checks';
 import { PayTarget, PaymentForm, PaymentHistory } from './payments';
 import { Avatar, Notice, ProgressBar, StatusPill, btn, card, dateText, table } from './ui';
 
@@ -15,6 +16,7 @@ export default function FmbFamilyAccount() {
   const personId = Number(useParams().personId);
   const yearId = fmb.year?.id;
   const [saved, setSaved] = useState<string | null>(null);
+  const [addingChecks, setAddingChecks] = useState(false);
 
   const { data, isLoading, error } = useQuery<FamilyAccount>({
     queryKey: ['finance-account', yearId, personId],
@@ -27,6 +29,8 @@ export default function FmbFamilyAccount() {
     qc.invalidateQueries({ queryKey: ['finance-families', yearId] });
     qc.invalidateQueries({ queryKey: ['finance-contributions', yearId] });
     qc.invalidateQueries({ queryKey: ['finance-summary', yearId] });
+    qc.invalidateQueries({ queryKey: ['finance-checks', yearId] });
+    qc.invalidateQueries({ queryKey: ['finance-checks-due'] });
   };
 
   const open = fmb.year?.status === 'OPEN';
@@ -40,6 +44,9 @@ export default function FmbFamilyAccount() {
       key: `c${c.id}`, kind: 'OTHER', contributionId: c.id, label: `${c.typeName} · ${dateText(c.forDate)}`, balance: c.balance,
     })),
   ] : [];
+  const heldChecks = (data?.checks ?? []).filter((c) => c.status === 'HELD');
+  const held = heldChecks.reduce((s, c) => s + c.amount, 0);
+  const readyChecks = heldChecks.filter((c) => isReady(c, todayIso()));
   const due = data
     ? Math.max(0, data.takhmeenBalance) + Math.max(0, data.zabihatBalance) + data.contributions.reduce((s, c) => s + Math.max(0, c.balance), 0)
     : 0;
@@ -68,6 +75,12 @@ export default function FmbFamilyAccount() {
                 <div className="text-xs font-semibold uppercase tracking-wider text-gray-500">Total due</div>
                 <div className={`text-3xl font-bold tracking-tight tabular-nums ${due > 0 ? 'text-gray-900' : 'text-emerald-700'}`}>{money(due)}</div>
                 {data.contributions.some((c) => c.balance > 0) && <div className="text-xs text-gray-500">including Fateha thaali and hoob</div>}
+                {held > 0 && (
+                  <div className="mt-1 text-xs text-gray-500">
+                    <span className="font-semibold tabular-nums text-purple-800">{money(held)}</span> held in post-dated checks
+                    {due > held && <> · <span className="font-semibold tabular-nums text-gray-900">{money(due - held)}</span> not covered</>}
+                  </div>
+                )}
               </div>
             </section>
 
@@ -82,6 +95,11 @@ export default function FmbFamilyAccount() {
             </div>
 
             {saved && <Notice tone="success">{saved}</Notice>}
+            {readyChecks.length > 0 && (
+              <Notice tone="warn" title={readyChecks.length === 1 ? 'A check from this family is ready to deposit' : `${readyChecks.length} checks from this family are ready to deposit`}>
+                Mark {readyChecks.length === 1 ? 'it' : 'them'} as deposited below once {readyChecks.length === 1 ? 'it has' : 'they have'} gone to the bank.
+              </Notice>
+            )}
 
             {canCollect && (
               <section className={`${card} overflow-hidden`}>
@@ -97,6 +115,31 @@ export default function FmbFamilyAccount() {
             )}
             {fmb.department?.canCollect && !open && (
               <Notice tone="warn">This year is not open, so payments cannot be recorded or voided.</Notice>
+            )}
+
+            {(data.checks.length > 0 || canCollect) && (
+              <section className={table.wrap}>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-5 py-4 sm:px-6">
+                  <div>
+                    <h2 className="font-semibold text-gray-900">Post-dated checks</h2>
+                    <p className="mt-0.5 text-sm text-gray-500">Checks given now for a later date. Each one counts as paid once it is deposited.</p>
+                  </div>
+                  {canCollect && !addingChecks && (
+                    <button type="button" className={btn.secondary} onClick={() => { setAddingChecks(true); setSaved(null); }}>Add post-dated checks</button>
+                  )}
+                </div>
+                {addingChecks && canCollect && (
+                  <div className="border-b border-gray-100 px-5 py-5 sm:px-6">
+                    <CheckForm yearId={yearId!} personId={data.personId} targets={targets} onCancel={() => setAddingChecks(false)}
+                      onSaved={(count, total) => {
+                        setSaved(`${count} post-dated ${count === 1 ? 'check' : 'checks'} saved, ${money(total)} in all.`);
+                        setAddingChecks(false); refresh();
+                      }} />
+                  </div>
+                )}
+                <CheckTable checks={data.checks} yearId={yearId} canAct={canCollect} showFamily={false}
+                  emptyText="No post-dated checks from this family." />
+              </section>
             )}
 
             <section className={table.wrap}>

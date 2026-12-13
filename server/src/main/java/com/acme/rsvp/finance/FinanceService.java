@@ -53,10 +53,12 @@ public class FinanceService {
   private final FinanceAuditLogRepository auditLogs;
   private final FinancePaymentRepository payments;
   private final PersonRepository persons;
+  private final FinancePostDatedCheckRepository checks;
 
   public FinanceService(FinanceAccess access, FinanceAuditService audit, FinanceYearRepository years,
       FinancePledgeRepository pledges, FinanceAuditLogRepository auditLogs, FinancePaymentRepository payments,
-      PersonRepository persons) {
+      PersonRepository persons, FinancePostDatedCheckRepository checks) {
+    this.checks = checks;
     this.payments = payments;
     this.access = access;
     this.audit = audit;
@@ -170,6 +172,12 @@ public class FinanceService {
           .merge(pay.getPersonId(), pay.getAmount(), BigDecimal::add);
     }
 
+    // Post-dated checks still held towards takhmeen or Zabihat. Shown beside the balance, never taken off it.
+    Map<Long, BigDecimal> held = new HashMap<>();
+    for (FinancePostDatedCheck c : checks.findByYearIdAndStatus(y.getId(), FinancePostDatedCheck.Status.HELD)) {
+      if (c.getKind() != FinancePayment.Kind.OTHER) held.merge(c.getPersonId(), c.getAmount(), BigDecimal::add);
+    }
+
     // Every current head of family, plus anyone who has a pledge or a payment this year but is no
     // longer one, so a figure never disappears from the list.
     Map<Long, Person> people = new LinkedHashMap<>();
@@ -183,6 +191,7 @@ public class FinanceService {
     zabihat.keySet().stream().filter(id -> !people.containsKey(id) && !others.contains(id)).forEach(others::add);
     takhmeenPaid.keySet().stream().filter(id -> !people.containsKey(id) && !others.contains(id)).forEach(others::add);
     zabihatPaid.keySet().stream().filter(id -> !people.containsKey(id) && !others.contains(id)).forEach(others::add);
+    held.keySet().stream().filter(id -> !people.containsKey(id) && !others.contains(id)).forEach(others::add);
     persons.findAllById(others).forEach(p -> people.put(p.getId(), p));
 
     List<FamilyRow> rows = new ArrayList<>();
@@ -190,6 +199,7 @@ public class FinanceService {
     BigDecimal zabihatTotal = BigDecimal.ZERO;
     BigDecimal collected = BigDecimal.ZERO;
     BigDecimal outstanding = BigDecimal.ZERO;
+    BigDecimal checksHeld = BigDecimal.ZERO;
     int done = 0;
     for (Person p : people.values()) {
       FinancePledge t = takhmeen.get(p.getId());
@@ -208,12 +218,14 @@ public class FinanceService {
       if (balance.signum() > 0) outstanding = outstanding.add(balance);
       rows.add(new FamilyRow(p.getId(), p.getItsNumber(), displayName(p),
           active.getOrDefault(p.getId(), false), toDto(lastYear.get(p.getId())), toDto(t), toDto(z),
-          money(tPaid), money(zPaid), money(balance), status(t != null, due, paid)));
+          money(tPaid), money(zPaid), money(balance), status(t != null, due, paid),
+          money(held.getOrDefault(p.getId(), BigDecimal.ZERO))));
+      checksHeld = checksHeld.add(held.getOrDefault(p.getId(), BigDecimal.ZERO));
     }
     rows.sort(Comparator.comparing(FamilyRow::name, String.CASE_INSENSITIVE_ORDER));
     return new FamiliesResponse(toDto(y), previous.map(FinanceYear::getLabel).orElse(null),
         new Totals(rows.size(), done, money(takhmeenTotal), money(zabihatTotal), money(collected),
-            money(outstanding)), rows);
+            money(outstanding), money(checksHeld)), rows);
   }
 
   public PledgeDto savePledge(Person actor, String dept, Long yearId, Long personId, Kind kind, SavePledgeRequest req) {
@@ -235,6 +247,12 @@ public class FinanceService {
         .anyMatch(pay -> !pay.isVoided());
     if (paidAgainst) {
       throw new ConflictException("Payments have been recorded for this family, so this cannot be removed. "
+          + "Change the amount instead.");
+    }
+    boolean checksHeldAgainst = checks.findByYearIdAndPersonIdOrderByCheckDateAscIdAsc(y.getId(), personId).stream()
+        .anyMatch(c -> c.isHeld() && c.getKind() == paymentKind);
+    if (checksHeldAgainst) {
+      throw new ConflictException("Post-dated checks are held for this family, so this cannot be removed. "
           + "Change the amount instead.");
     }
     audit.record(d, "PLEDGE", p.getId(), "DELETE", auditView(p), null, actor);

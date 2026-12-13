@@ -159,7 +159,10 @@ export function PaymentHistory({ payments, canVoid, showFor = true, onChanged }:
                 <td className={`${table.td} whitespace-nowrap text-gray-500`}>{p.voided ? p.voidedBy ?? '' : p.imported ? 'Import' : p.recordedBy ?? ''}</td>
                 {canVoid && (
                   <td className="px-4 py-2 text-right">
-                    {!p.voided && (
+                    {!p.voided && p.fromCheck && (
+                      <span className="whitespace-nowrap text-xs text-gray-400" title="To undo this, use the check under Post-dated checks">From a held check</span>
+                    )}
+                    {!p.voided && !p.fromCheck && (
                       <button type="button" className={iconAction('red')} title="Void this payment" aria-label={`Void the payment of ${money(p.amount)} on ${dateText(p.paidOn)}`}
                         onClick={() => { setVoiding(voiding === p.id ? null : p.id); setReason(''); setError(null); }}>
                         <BanIcon />

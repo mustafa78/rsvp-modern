@@ -255,7 +255,7 @@ function Tile({ label: text, value }: { label: string; value: string }) {
 }
 
 /** Search the heads of family by name or ITS and pick one. */
-function FamilyPicker({ families, chosen, onPick }: { families: FamilyRow[]; chosen: FamilyRow | null; onPick: (id: number | null) => void }) {
+export function FamilyPicker({ families, chosen, onPick }: { families: FamilyRow[]; chosen: FamilyRow | null; onPick: (id: number | null) => void }) {
   const [search, setSearch] = useState('');
   const matches = useMemo(() => {
     const term = search.trim().toLowerCase();

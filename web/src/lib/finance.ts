@@ -37,6 +37,8 @@ export type FamilyRow = {
   /** Takhmeen plus Zabihat less what has been paid. Negative is a credit. */
   balance: number;
   status: PayStatus;
+  /** Post-dated checks held towards takhmeen and Zabihat. Not taken off the balance. */
+  checksHeld: number;
 };
 
 /** NOT_DONE means no takhmeen has been recorded yet. */
@@ -66,6 +68,8 @@ export type Payment = {
   voided: boolean;
   voidReason: string | null;
   voidedBy: string | null;
+  /** Made when a post-dated check was deposited. It is undone from the check, not voided here. */
+  fromCheck: boolean;
 };
 
 export type ContributionType = { id: number; code: string; name: string; suggestedAmount: number };
@@ -100,7 +104,71 @@ export type FamilyAccount = {
   status: PayStatus;
   payments: Payment[];
   contributions: Contribution[];
+  checks: PostDatedCheck[];
 };
+
+export type CheckStatus = 'HELD' | 'DEPOSITED' | 'RETURNED' | 'CANCELLED';
+
+/** A post-dated check a family has handed over. While HELD it is not money received. */
+export type PostDatedCheck = {
+  id: number;
+  personId: number;
+  itsNumber: string;
+  name: string;
+  kind: 'TAKHMEEN' | 'ZABIHAT' | 'OTHER';
+  contributionId: number | null;
+  contributionName: string | null;
+  checkDate: string;
+  checkNumber: string | null;
+  amount: number;
+  note: string | null;
+  status: CheckStatus;
+  depositedOn: string | null;
+  closeReason: string | null;
+  recordedBy: string | null;
+  recordedAt: string;
+};
+
+export function checkFor(c: PostDatedCheck): string {
+  if (c.kind === 'TAKHMEEN') return 'Takhmeen';
+  if (c.kind === 'ZABIHAT') return 'Zabihat';
+  return c.contributionName ?? 'Other';
+}
+
+const localDate = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+
+/** Whole days from one yyyy-mm-dd date to another. Negative when "to" is earlier. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((localDate(to).getTime() - localDate(from).getTime()) / 86_400_000);
+}
+
+/** The same day a number of months later. The 31st becomes the last day of a shorter month. */
+export function addMonths(iso: string, months: number): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  const first = new Date(y, m - 1 + months, 1);
+  const last = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  return `${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
+}
+
+/**
+ * How many held checks have reached their date, for the reminder badge. Asked with this device's
+ * own date, and again whenever the window is looked at, so it is right first thing in the morning.
+ */
+export function useChecksDue(enabled = true) {
+  const on = todayIso();
+  const { data } = useQuery<{ count: number; amount: number }>({
+    queryKey: ['finance-checks-due', on],
+    queryFn: async () => (await api.get(`/finance/FMB/checks/due?on=${on}`)).data,
+    enabled,
+    retry: false,
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+  });
+  return data ?? null;
+}
 
 export type Position = { pledged: number; collected: number; outstanding: number };
 
@@ -133,7 +201,7 @@ export function todayIso(): string {
 export type FamiliesResponse = {
   year: FinanceYear;
   previousYearLabel: string | null;
-  totals: { families: number; done: number; takhmeenTotal: number; zabihatTotal: number; collected: number; outstanding: number };
+  totals: { families: number; done: number; takhmeenTotal: number; zabihatTotal: number; collected: number; outstanding: number; checksHeld: number };
   families: FamilyRow[];
 };
 

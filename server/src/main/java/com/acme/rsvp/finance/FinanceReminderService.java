@@ -54,10 +54,13 @@ public class FinanceReminderService {
   private final FinanceDepartmentRepository departments;
   private final PersonRepository persons;
   private final EmailService email;
+  private final FinancePostDatedCheckRepository checks;
 
   public FinanceReminderService(FinanceAccess access, FinanceAuditService audit, FinanceService finance,
       FinanceCollectionService collection, FinanceReminderRepository reminders,
-      FinanceDepartmentRepository departments, PersonRepository persons, EmailService email) {
+      FinanceDepartmentRepository departments, PersonRepository persons, EmailService email,
+      FinancePostDatedCheckRepository checks) {
+    this.checks = checks;
     this.access = access;
     this.audit = audit;
     this.finance = finance;
@@ -75,7 +78,12 @@ public class FinanceReminderService {
     }
   }
 
-  private record Due(FamilyRow family, List<Line> lines, BigDecimal total) {}
+  /** held is post-dated checks the treasurer is holding; the family is asked only for the rest. */
+  private record Due(FamilyRow family, List<Line> lines, BigDecimal total, BigDecimal held) {
+    BigDecimal toArrange() {
+      return total.subtract(held).max(BigDecimal.ZERO);
+    }
+  }
 
   @Transactional(readOnly = true)
   public ReminderPreview preview(Person actor, String dept, Long yearId) {
@@ -95,7 +103,7 @@ public class FinanceReminderService {
     List<ReminderRow> rows = dues.values().stream()
         .map(due -> new ReminderRow(due.family().personId(), due.family().itsNumber(), due.family().name(),
             emails.get(due.family().personId()), money(due.total()), last.get(due.family().personId()),
-            times.getOrDefault(due.family().personId(), 0)))
+            times.getOrDefault(due.family().personId(), 0), money(due.held())))
         .toList();
     return new ReminderPreview(FinanceService.toDto(y), email.isEnabled(), d.getPaymentInstructions(), rows);
   }
@@ -143,8 +151,15 @@ public class FinanceReminderService {
     return new SendRemindersResult(sent, failed, skipped);
   }
 
-  /** Every family that owes something this year, in name order, with the lines that make it up. */
+  /**
+   * Every family that owes something this year, in name order, with the lines that make it up. A
+   * family whose post-dated checks cover everything it owes is left out: there is nothing to ask for.
+   */
   private Map<Long, Due> dues(Person actor, String dept, FinanceYear y) {
+    Map<Long, BigDecimal> held = new HashMap<>();
+    for (FinancePostDatedCheck c : checks.findByYearIdAndStatus(y.getId(), FinancePostDatedCheck.Status.HELD)) {
+      held.merge(c.getPersonId(), c.getAmount(), BigDecimal::add);
+    }
     Map<Long, List<ContributionDto>> owedContributions = new HashMap<>();
     for (ContributionDto c : collection.contributions(actor, dept, y.getId())) {
       if (c.personId() != null && c.balance().signum() > 0) {
@@ -161,7 +176,8 @@ public class FinanceReminderService {
       }
       BigDecimal total = lines.stream().map(Line::balance).filter(b -> b.signum() > 0)
           .reduce(BigDecimal.ZERO, BigDecimal::add);
-      if (total.signum() > 0) out.put(f.personId(), new Due(f, lines, total));
+      BigDecimal checksHeld = held.getOrDefault(f.personId(), BigDecimal.ZERO);
+      if (total.compareTo(checksHeld) > 0) out.put(f.personId(), new Due(f, lines, total, checksHeld));
     }
     return out;
   }
@@ -191,6 +207,10 @@ public class FinanceReminderService {
           .append(", balance ").append(usd(l.balance().max(BigDecimal.ZERO))).append("\n");
     }
     t.append("\nBalance due: ").append(usd(due.total())).append("\n");
+    if (due.held().signum() > 0) {
+      t.append("Post-dated checks we are holding: ").append(usd(due.held())).append("\n")
+          .append("Still to arrange: ").append(usd(due.toArrange())).append("\n");
+    }
     if (howToPay != null) t.append("\nHow to pay:\n").append(howToPay).append("\n");
     t.append("\n").append(CLOSING).append("\n\nAnjuman-e-Ezzi, Washington DC\n");
     return t.toString();
@@ -221,6 +241,10 @@ public class FinanceReminderService {
     }
     h.append("</table>")
         .append("<p style=\"margin: 20px 0; font-size: 18px;\"><strong>Balance due: ").append(usd(due.total())).append("</strong></p>");
+    if (due.held().signum() > 0) {
+      h.append("<p style=\"margin: 0 0 20px 0;\">Post-dated checks we are holding: ").append(usd(due.held()))
+          .append("<br><strong>Still to arrange: ").append(usd(due.toArrange())).append("</strong></p>");
+    }
     if (howToPay != null) {
       h.append("<div style=\"background: #f5f3ff; border-radius: 8px; padding: 16px; margin: 0 0 20px 0;\">")
           .append("<strong>How to pay</strong><br>")

@@ -1,8 +1,8 @@
 import { ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { errMsg } from '../../../lib/webinars';
-import { useFmb } from '../../../lib/finance';
-import { CalendarIcon, LockIcon, StatusPill, YEAR_TONE, btn, card, yearStatusText } from './ui';
+import { useChecksDue, useFmb } from '../../../lib/finance';
+import { CalendarIcon, CountBadge, LockIcon, StatusPill, YEAR_TONE, btn, card, yearStatusText } from './ui';
 
 type Fmb = ReturnType<typeof useFmb>;
 
@@ -17,6 +17,7 @@ export default function FinanceShell({ fmb, title, subtitle, needsYear = true, c
     `-mb-px whitespace-nowrap border-b-2 px-1 pb-3 pt-1 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-600 ${
       isActive ? 'border-purple-700 text-purple-800' : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-800'}`;
   const q = fmb.year ? `?year=${fmb.year.id}` : '';
+  const checksDue = useChecksDue(!!fmb.department);
 
   if (fmb.isLoading) {
     return (
@@ -76,6 +77,10 @@ export default function FinanceShell({ fmb, title, subtitle, needsYear = true, c
       <nav className="mb-6 flex gap-6 overflow-x-auto border-b border-gray-200" aria-label="FMB Takhmeen sections">
         <NavLink to={`/admin/finance/fmb${q}`} end className={tab}>Takhmeen list</NavLink>
         {fmb.department?.canPledge && <NavLink to={`/admin/finance/fmb/entry${q}`} className={tab}>Takhmeen Form</NavLink>}
+        <NavLink to={`/admin/finance/fmb/checks${q}`} className={tab}>
+          Post-dated checks
+          <CountBadge count={checksDue?.count ?? 0} label={`${checksDue?.count ?? 0} ready to deposit`} />
+        </NavLink>
         <NavLink to={`/admin/finance/fmb/contributions${q}`} className={tab}>Fateha thaali and hoob</NavLink>
         <NavLink to={`/admin/finance/fmb/summary${q}`} className={tab}>Summary</NavLink>
         {fmb.department?.canCollect && <NavLink to={`/admin/finance/fmb/reminders${q}`} className={tab}>Reminders</NavLink>}

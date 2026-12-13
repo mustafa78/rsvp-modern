@@ -60,11 +60,15 @@ public class FinanceCollectionService {
   private final FinanceContributionRepository contributions;
   private final FinanceContributionTypeRepository types;
   private final PersonRepository persons;
+  private final FinancePostDatedCheckRepository checks;
+  private final FinanceCheckService checkService;
 
   public FinanceCollectionService(FinanceAccess access, FinanceAuditService audit, FinanceService finance,
       FinancePledgeRepository pledges, FinancePaymentRepository payments,
       FinanceContributionRepository contributions, FinanceContributionTypeRepository types,
-      PersonRepository persons) {
+      PersonRepository persons, FinancePostDatedCheckRepository checks, FinanceCheckService checkService) {
+    this.checks = checks;
+    this.checkService = checkService;
     this.access = access;
     this.audit = audit;
     this.finance = finance;
@@ -134,6 +138,10 @@ public class FinanceCollectionService {
     FinancePayment p = payments.findById(paymentId).orElseThrow(() -> new NotFoundException("Payment not found"));
     finance.openYear(d, p.getYearId());
     if (p.isVoided()) throw new ConflictException("This payment has already been voided.");
+    if (checks.existsByPaymentId(p.getId())) {
+      throw new ConflictException("This payment came from a post-dated check. On the Checks screen, mark the check "
+          + "as returned, or put it back if it was marked deposited by mistake.");
+    }
     Object before = auditView(p);
     p.setVoidedAt(OffsetDateTime.now());
     p.setVoidedBy(actor.getId());
@@ -162,7 +170,7 @@ public class FinanceCollectionService {
         toDto(takhmeen), toDto(zabihat), money(takhmeenPaid), money(zabihatPaid),
         money(amountOf(takhmeen).subtract(takhmeenPaid)), money(amountOf(zabihat).subtract(zabihatPaid)),
         status(takhmeen != null, due, takhmeenPaid.add(zabihatPaid)),
-        view(all), contributionViews(d, own, all));
+        view(all), contributionViews(d, own, all), checkService.forFamily(y.getId(), personId));
   }
 
   /* ---------------------------------------------------------------- one-off contributions */
@@ -220,6 +228,9 @@ public class FinanceCollectionService {
     finance.openYear(d, c.getYearId());
     if (payments.existsByContributionId(c.getId())) {
       throw new ConflictException("Payments have been recorded against this entry, so it cannot be removed.");
+    }
+    if (checks.existsByContributionId(c.getId())) {
+      throw new ConflictException("Post-dated checks have been recorded against this entry, so it cannot be removed.");
     }
     audit.record(d, "CONTRIBUTION", c.getId(), "DELETE", contributionAudit(c), null, actor);
     contributions.delete(c);
@@ -363,12 +374,16 @@ public class FinanceCollectionService {
     types.findAll().forEach(t -> typeById.put(t.getId(), t));
     contributions.findAllById(list.stream().map(FinancePayment::getContributionId).filter(id -> id != null).distinct().toList())
         .forEach(c -> contributionNames.put(c.getId(), typeById.get(c.getTypeId()).getName()));
+    Set<Long> fromCheck = new HashSet<>();
+    if (!list.isEmpty()) {
+      checks.findByPaymentIdIn(list.stream().map(FinancePayment::getId).toList()).forEach(c -> fromCheck.add(c.getPaymentId()));
+    }
     return list.stream().map(p -> new PaymentDto(p.getId(), p.getPersonId(),
         p.getPersonId() == null ? p.getPayerName() : displayName(people.get(p.getPersonId())),
         p.getKind().name(), p.getContributionId(), contributionNames.get(p.getContributionId()), p.getPaidOn(),
         p.getMethod() == null ? null : p.getMethod().name(), p.getReference(), p.getAmount(), p.getNote(),
         p.isImported(), fullName(people.get(p.getRecordedBy())), p.getCreatedAt(), p.isVoided(), p.getVoidReason(),
-        fullName(people.get(p.getVoidedBy())))).toList();
+        fullName(people.get(p.getVoidedBy())), fromCheck.contains(p.getId()))).toList();
   }
 
   /** Each contribution with what has been paid against it. candidates may hold other payments too. */

@@ -75,6 +75,16 @@ export function Notice({ tone = 'info', title, children }: { tone?: keyof typeof
 }
 
 /** A family's initials in a soft circle, so rows are easier to tell apart at a glance. */
+/** A small count on a tab or menu item, for things waiting to be done. */
+export function CountBadge({ count, label: text }: { count: number; label: string }) {
+  if (count <= 0) return null;
+  return (
+    <span className="ml-1.5 inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-amber-500 px-1.5 text-[11px] font-semibold leading-5 tabular-nums text-white" aria-label={text}>
+      {count > 99 ? '99+' : count}
+    </span>
+  );
+}
+
 export function Avatar({ name, size = 'md' }: { name: string; size?: 'md' | 'lg' }) {
   const words = name.replace(/[^\p{L}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
   const initials = ((words[0]?.[0] ?? '') + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase();
@@ -142,4 +152,6 @@ export const MinusIcon = (p: IconProps) => <Svg {...p}><path d="M5 12h14" /></Sv
 export const CheckIcon = (p: IconProps) => <Svg {...p}><path d="m5 12.5 4.5 4.5L19 7.5" /></Svg>;
 export const ArrowRightIcon = (p: IconProps) => <Svg {...p}><path d="M5 12h14m0 0-5-5m5 5-5 5" /></Svg>;
 export const LockIcon = (p: IconProps) => <Svg {...p}><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></Svg>;
+export const BankIcon = (p: IconProps) => <Svg {...p}><path d="M4 10h16M5 10v8m4.7-8v8m4.6-8v8M19 10v8M3 20h18M12 4l8 4H4l8-4Z" /></Svg>;
+export const ClockIcon = (p: IconProps) => <Svg {...p}><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></Svg>;
 export const CalendarIcon = (p: IconProps) => <Svg {...p}><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M8 3v4m8-4v4M4 10h16" /></Svg>;

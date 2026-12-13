@@ -2,12 +2,23 @@ import { useEffect, useState, useMemo } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
+import { useChecksDue } from '../../lib/finance';
 
 type NavItem = {
   label: string;
   path?: string;
-  children?: { label: string; path: string; disabled?: boolean }[];
+  children?: { label: string; path: string; disabled?: boolean; badge?: number }[];
 };
+
+/** A count beside a menu item, for things waiting to be done. */
+function MenuBadge({ count }: { count: number }) {
+  if (count <= 0) return null;
+  return (
+    <span className="ml-2 inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-amber-400 px-1.5 text-[11px] font-semibold leading-5 tabular-nums text-gray-900">
+      {count > 99 ? '99+' : count}
+    </span>
+  );
+}
 
 type User = {
   personId: number;
@@ -26,7 +37,7 @@ const isDanaCoordinator = (roles: string[]) => hasRole(roles, 'DANA_COORDINATOR'
 const isWebinarCoordinator = (roles: string[]) => hasRole(roles, 'WEBINAR_COORDINATOR');
 
 // Build navigation items based on user roles
-const getNavItems = (roles: string[]): NavItem[] => {
+const getNavItems = (roles: string[], checksDue = 0): NavItem[] => {
   const items: NavItem[] = [];
   const admin = isAdmin(roles);
   const niyazCoord = isNiyazCoordinator(roles);
@@ -128,10 +139,11 @@ const getNavItems = (roles: string[]): NavItem[] => {
   }
 
   if (fmbFinance) {
-    const financeChildren = [{ label: 'FMB Takhmeen', path: '/admin/finance/fmb' }];
+    const financeChildren: NonNullable<NavItem['children']> = [{ label: 'FMB Takhmeen', path: '/admin/finance/fmb' }];
     if (superAdmin || hasRole(roles, 'FMB_TAKHMEEN')) {
       financeChildren.push({ label: 'Takhmeen Form', path: '/admin/finance/fmb/entry' });
     }
+    financeChildren.push({ label: 'Post-dated checks', path: '/admin/finance/fmb/checks', badge: checksDue });
     items.push({ label: 'Finance', children: financeChildren });
   }
 
@@ -194,7 +206,10 @@ function NavSection({ item }: { item: NavItem }) {
         className="w-full flex items-center justify-between px-4 py-2 mx-2 text-gray-300 hover:bg-white/5 hover:text-white rounded-lg transition-colors"
         style={{ width: 'calc(100% - 1rem)' }}
       >
-        <span>{item.label}</span>
+        <span className="flex items-center">
+          {item.label}
+          {!open && <MenuBadge count={(item.children ?? []).reduce((sum, c) => sum + (c.badge ?? 0), 0)} />}
+        </span>
         <ChevronDown open={open} />
       </button>
       {open && item.children && (
@@ -213,6 +228,7 @@ function NavSection({ item }: { item: NavItem }) {
               onClick={(e) => child.disabled && e.preventDefault()}
             >
               {child.label}
+              <MenuBadge count={child.badge ?? 0} />
             </Link>
           ))}
         </div>
@@ -228,9 +244,13 @@ export default function AdminLayout() {
     staleTime: 1000 * 60 * 5,
   });
 
+  // Post-dated checks whose date has come, for the people who can see finance.
+  const seesFinance = ['SUPER_ADMIN', 'FMB_TAKHMEEN', 'FMB_TREASURER'].some((r) => hasRole(user?.roles || [], r));
+  const checksDue = useChecksDue(seesFinance)?.count ?? 0;
+
   const navItems = useMemo(() => {
-    return getNavItems(user?.roles || []);
-  }, [user?.roles]);
+    return getNavItems(user?.roles || [], checksDue);
+  }, [user?.roles, checksDue]);
 
   // On phones the menu is a drawer opened from the bar below; from md up it is always shown.
   const location = useLocation();
