@@ -30,6 +30,8 @@ type User = {
   email: string;
   phone: string | null;
   roles: string[];
+  /** True when only the Super Admin can change this account. The server decides. */
+  locked: boolean;
   accountStatus: AccountStatus;
   userType: UserType;
   accountExpiresAt: string | null;
@@ -182,14 +184,14 @@ export default function UserList() {
 
   // Protected roles (Super Admin, Admin and the finance roles) and the accounts that hold them
   // can only be changed by a Super Admin. The server enforces this; here we just don't offer it.
+  // For anyone else the server also leaves out the protected roles they do not hold themselves,
+  // and marks the accounts they cannot change as locked.
   const { data: me } = useQuery<{ roles: string[] }>({
     queryKey: ['me'],
     queryFn: () => api.me() as Promise<{ roles: string[] }>,
     staleTime: 1000 * 60 * 5,
   });
   const isSuperAdmin = me?.roles?.includes('SUPER_ADMIN') ?? false;
-  const protectedRoleNames = (availableRoles ?? []).filter((r) => r.protectedRole).map((r) => r.name);
-  const isProtectedAccount = (roles: string[]) => roles.some((r) => protectedRoleNames.includes(r));
   const pickableRoles = (availableRoles ?? []).filter((r) => isSuperAdmin || !r.protectedRole);
 
   const createUserMutation = useMutation({
@@ -920,7 +922,7 @@ export default function UserList() {
 
                   {/* Actions */}
                   <td className="px-4 py-3 text-right">
-                    {!isSuperAdmin && isProtectedAccount(user.roles) ? (
+                    {user.locked ? (
                       <span className="inline-flex p-1.5 text-gray-400" title="Only the Super Admin can change this account." aria-label="Only the Super Admin can change this account.">
                         <LockIcon />
                       </span>

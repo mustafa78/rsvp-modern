@@ -46,6 +46,11 @@ class ProtectedAccountsTest extends PostgresIntegrationTest {
         "{\"roles\":" + rolesJson + "}");
   }
 
+  private String body(Person actor, String path) throws Exception {
+    return mvc.perform(request(HttpMethod.GET, path).cookie(data.session(actor)))
+        .andReturn().getResponse().getContentAsString();
+  }
+
   private Person reload(Person p) {
     return persons.findById(p.getId()).orElseThrow();
   }
@@ -160,6 +165,50 @@ class ProtectedAccountsTest extends PostgresIntegrationTest {
     Role treasurer = roles.findByName(TREASURER).orElseThrow();
     assertThat(call(superAdmin, HttpMethod.PUT, "/api/roles/" + treasurer.getId(),
         "{\"description\":\"FMB treasurer\"}")).isEqualTo(200);
+  }
+
+  @Test
+  void adminIsNotShownProtectedRolesTheyDoNotHold() throws Exception {
+    Person admin = data.person(true, ADMIN);
+    for (String path : new String[] {"/api/roles", "/api/roles/active"}) {
+      String listed = body(admin, path);
+      assertThat(listed).as(path).doesNotContain(SUPER_ADMIN, TAKHMEEN, TREASURER);
+      // Their own role stays, and so do the ordinary ones.
+      assertThat(listed).as(path).contains("\"ADMIN\"", NIYAZ);
+    }
+    // Asking for one by id answers the same as a role that does not exist.
+    long hidden = roles.findByName(TREASURER).orElseThrow().getId();
+    assertThat(call(admin, HttpMethod.GET, "/api/roles/" + hidden, null))
+        .isEqualTo(call(admin, HttpMethod.GET, "/api/roles/999999999", null));
+    assertThat(body(admin, "/api/roles/" + hidden)).doesNotContain(TREASURER);
+  }
+
+  @Test
+  void anAdminWhoIsAlsoTreasurerSeesThatRoleOnly() throws Exception {
+    Person both = data.person(true, ADMIN, TREASURER);
+    assertThat(body(both, "/api/roles")).contains(TREASURER).doesNotContain(SUPER_ADMIN, TAKHMEEN);
+  }
+
+  @Test
+  void superAdminIsShownEveryRole() throws Exception {
+    Person superAdmin = data.person(true, SUPER_ADMIN);
+    assertThat(body(superAdmin, "/api/roles")).contains(SUPER_ADMIN, TAKHMEEN, TREASURER, "\"ADMIN\"");
+  }
+
+  @Test
+  void adminSeesProtectedAccountsAsLockedWithoutTheRoleNames() throws Exception {
+    Person admin = data.person(true, ADMIN);
+    Person treasurer = data.person(true, USER, TREASURER);
+    Person member = data.person(true, USER);
+
+    String one = body(admin, "/api/admin/users/" + treasurer.getId());
+    assertThat(one).contains("\"locked\":true").doesNotContain(TREASURER);
+    assertThat(body(admin, "/api/admin/users/" + member.getId())).contains("\"locked\":false");
+    assertThat(body(admin, "/api/admin/users")).doesNotContain(SUPER_ADMIN, TAKHMEEN, TREASURER);
+
+    Person superAdmin = data.person(true, SUPER_ADMIN);
+    assertThat(body(superAdmin, "/api/admin/users/" + treasurer.getId()))
+        .contains("\"locked\":false", TREASURER);
   }
 
   @Test

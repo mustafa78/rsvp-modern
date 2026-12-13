@@ -39,6 +39,17 @@ public class ProtectedRoleGuard {
     return roles.findByProtectedRoleTrue().stream().map(Role::getName).collect(Collectors.toSet());
   }
 
+  /**
+   * Role names the actor must not be shown: protected roles they do not hold themselves. Empty for
+   * a Super Admin. An Admin still sees ADMIN, because they hold it.
+   */
+  public Set<String> hiddenRoleNames(Person actor) {
+    if (isSuperAdmin(actor)) return Set.of();
+    Set<String> hidden = new HashSet<>(protectedRoleNames());
+    if (actor != null) hidden.removeAll(actor.getRoles());
+    return hidden;
+  }
+
   /** Refuses unless the actor is a Super Admin, when the target holds any protected role. */
   public void checkCanChangeAccount(Person actor, Person target) {
     if (isSuperAdmin(actor)) return;

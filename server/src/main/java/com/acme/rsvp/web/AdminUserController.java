@@ -35,8 +35,8 @@ public class AdminUserController {
     }
 
     @GetMapping
-    public ResponseEntity<List<UserListDto>> list() {
-        return ResponseEntity.ok(adminUserService.listAllUsers());
+    public ResponseEntity<List<UserListDto>> list(@AuthenticationPrincipal Person actor) {
+        return ResponseEntity.ok(adminUserService.listAllUsers(actor));
     }
 
     @PostMapping
@@ -46,8 +46,8 @@ public class AdminUserController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<UserListDto> get(@PathVariable Long id) {
-        return ResponseEntity.ok(adminUserService.getUser(id));
+    public ResponseEntity<UserListDto> get(@AuthenticationPrincipal Person actor, @PathVariable Long id) {
+        return ResponseEntity.ok(adminUserService.getUser(actor, id));
     }
 
     @PutMapping("/{id}/roles")

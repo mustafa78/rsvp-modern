@@ -21,18 +21,18 @@ public class RoleController {
     }
 
     @GetMapping
-    public ResponseEntity<List<RoleDto>> listAll() {
-        return ResponseEntity.ok(roleService.listAll());
+    public ResponseEntity<List<RoleDto>> listAll(@AuthenticationPrincipal Person actor) {
+        return ResponseEntity.ok(roleService.listAll(actor));
     }
 
     @GetMapping("/active")
-    public ResponseEntity<List<RoleDto>> listActive() {
-        return ResponseEntity.ok(roleService.listActive());
+    public ResponseEntity<List<RoleDto>> listActive(@AuthenticationPrincipal Person actor) {
+        return ResponseEntity.ok(roleService.listActive(actor));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<RoleDto> getById(@PathVariable Long id) {
-        return ResponseEntity.ok(roleService.getById(id));
+    public ResponseEntity<RoleDto> getById(@AuthenticationPrincipal Person actor, @PathVariable Long id) {
+        return ResponseEntity.ok(roleService.getById(actor, id));
     }
 
     @PostMapping

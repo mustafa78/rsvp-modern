@@ -44,9 +44,12 @@ public class AdminUserService {
         this.guard = guard;
     }
 
-    public List<UserListDto> listAllUsers() {
+    public List<UserListDto> listAllUsers(Person actor) {
+        Set<String> protectedNames = guard.protectedRoleNames();
+        Set<String> hidden = guard.hiddenRoleNames(actor);
+        boolean superAdmin = guard.isSuperAdmin(actor);
         return personRepository.findAll().stream()
-                .map(this::toDto)
+                .map(p -> toDto(p, protectedNames, hidden, superAdmin))
                 .toList();
     }
 
@@ -105,13 +108,13 @@ public class AdminUserService {
         // Set HOF (default to true if not provided)
         person.setHof(request.isHof() == null || request.isHof());
 
-        return toDto(personRepository.save(person));
+        return toDto(actor, personRepository.save(person));
     }
 
-    public UserListDto getUser(Long id) {
+    public UserListDto getUser(Person actor, Long id) {
         Person person = personRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + id));
-        return toDto(person);
+        return toDto(actor, person);
     }
 
     @Transactional
@@ -127,7 +130,7 @@ public class AdminUserService {
             throw new IllegalStateException("There must always be at least one Super Admin.");
         }
         person.setRoles(new HashSet<>(request.roles()));
-        return toDto(personRepository.save(person));
+        return toDto(actor, personRepository.save(person));
     }
 
     @Transactional
@@ -140,7 +143,7 @@ public class AdminUserService {
         if (request.status() == AccountStatus.ACTIVE) {
             person.setFailedLoginCount(0);
         }
-        return toDto(personRepository.save(person));
+        return toDto(actor, personRepository.save(person));
     }
 
     @Transactional
@@ -172,7 +175,7 @@ public class AdminUserService {
             person.setHof(request.isHof());
         }
 
-        return toDto(personRepository.save(person));
+        return toDto(actor, personRepository.save(person));
     }
 
     @Transactional
@@ -188,7 +191,7 @@ public class AdminUserService {
             person.setAccountExpiresAt(calculateDefaultExpiration(request.userType()));
         }
 
-        return toDto(personRepository.save(person));
+        return toDto(actor, personRepository.save(person));
     }
 
     @Transactional
@@ -197,7 +200,7 @@ public class AdminUserService {
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + id));
         guard.checkCanChangeAccount(actor, person);
         person.setAccountExpiresAt(request.newExpiresAt());
-        return toDto(personRepository.save(person));
+        return toDto(actor, personRepository.save(person));
     }
 
     @Transactional
@@ -207,7 +210,7 @@ public class AdminUserService {
         guard.checkCanChangeAccount(actor, person);
         person.setUserType(UserType.REGISTERED);
         person.setAccountExpiresAt(null);
-        return toDto(personRepository.save(person));
+        return toDto(actor, personRepository.save(person));
     }
 
     private Instant calculateDefaultExpiration(UserType userType) {
@@ -218,7 +221,18 @@ public class AdminUserService {
         };
     }
 
-    private UserListDto toDto(Person p) {
+    private UserListDto toDto(Person actor, Person p) {
+        return toDto(p, guard.protectedRoleNames(), guard.hiddenRoleNames(actor), guard.isSuperAdmin(actor));
+    }
+
+    /**
+     * What the actor is shown of an account. Roles the actor may not see are left out, and
+     * {@code locked} says the account is out of the actor's reach without saying why.
+     */
+    private UserListDto toDto(Person p, Set<String> protectedNames, Set<String> hidden, boolean superAdmin) {
+        Set<String> shown = new HashSet<>(p.getRoles());
+        shown.removeAll(hidden);
+        boolean locked = !superAdmin && p.getRoles().stream().anyMatch(protectedNames::contains);
         return new UserListDto(
                 p.getId(),
                 p.getItsNumber(),
@@ -226,7 +240,8 @@ public class AdminUserService {
                 p.getLastName(),
                 p.getEmail(),
                 p.getPhone(),
-                p.getRoles(),
+                shown,
+                locked,
                 p.getAccountStatus(),
                 p.getUserType(),
                 p.getAccountExpiresAt(),

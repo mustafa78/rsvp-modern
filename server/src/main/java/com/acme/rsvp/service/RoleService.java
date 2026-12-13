@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Set;
 
 @Service
 @Transactional
@@ -24,22 +25,29 @@ public class RoleService {
     /* ======================= Queries ======================= */
 
     @Transactional(readOnly = true)
-    public List<RoleDto> listAll() {
+    public List<RoleDto> listAll(Person actor) {
+        Set<String> hidden = guard.hiddenRoleNames(actor);
         return roleRepository.findAllByOrderByNameAsc().stream()
+                .filter(r -> !hidden.contains(r.getName()))
                 .map(this::toDto)
                 .toList();
     }
 
     @Transactional(readOnly = true)
-    public List<RoleDto> listActive() {
+    public List<RoleDto> listActive(Person actor) {
+        Set<String> hidden = guard.hiddenRoleNames(actor);
         return roleRepository.findByActiveTrue().stream()
+                .filter(r -> !hidden.contains(r.getName()))
                 .map(this::toDto)
                 .toList();
     }
 
     @Transactional(readOnly = true)
-    public RoleDto getById(Long id) {
+    public RoleDto getById(Person actor, Long id) {
+        // A role the actor may not see answers exactly as a role that does not exist.
+        Set<String> hidden = guard.hiddenRoleNames(actor);
         return roleRepository.findById(id)
+                .filter(r -> !hidden.contains(r.getName()))
                 .map(this::toDto)
                 .orElseThrow(() -> new IllegalArgumentException("Role not found: " + id));
     }
