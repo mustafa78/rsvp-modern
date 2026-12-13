@@ -56,7 +56,7 @@ export default function FinanceShell({ fmb, title, subtitle, needsYear = true, c
       <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-purple-700">
-            Finance <span className="text-gray-300" aria-hidden="true">/</span> Faiz ul Mawaid il Burhaniyah
+            FMB Finance <span className="text-gray-300" aria-hidden="true">/</span> Faiz ul Mawaid il Burhaniyah
           </div>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-gray-900">{title}</h1>
           {subtitle && <p className="mt-1 text-sm text-gray-500">{subtitle}</p>}
@@ -74,7 +74,7 @@ export default function FinanceShell({ fmb, title, subtitle, needsYear = true, c
         )}
       </header>
 
-      <nav className="mb-6 flex gap-6 overflow-x-auto border-b border-gray-200" aria-label="FMB Takhmeen sections">
+      <nav className="mb-6 flex gap-6 overflow-x-auto border-b border-gray-200" aria-label="FMB Finance sections">
         <NavLink to={`/admin/finance/fmb${q}`} end className={tab}>Takhmeen list</NavLink>
         {fmb.department?.canPledge && <NavLink to={`/admin/finance/fmb/entry${q}`} className={tab}>Takhmeen Form</NavLink>}
         <NavLink to={`/admin/finance/fmb/checks${q}`} className={tab}>

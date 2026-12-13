@@ -139,12 +139,13 @@ const getNavItems = (roles: string[], checksDue = 0): NavItem[] => {
   }
 
   if (fmbFinance) {
-    const financeChildren: NonNullable<NavItem['children']> = [{ label: 'FMB Takhmeen', path: '/admin/finance/fmb' }];
+    const financeChildren: NonNullable<NavItem['children']> = [{ label: 'Takhmeen list', path: '/admin/finance/fmb' }];
     if (superAdmin || hasRole(roles, 'FMB_TAKHMEEN')) {
       financeChildren.push({ label: 'Takhmeen Form', path: '/admin/finance/fmb/entry' });
     }
     financeChildren.push({ label: 'Post-dated checks', path: '/admin/finance/fmb/checks', badge: checksDue });
-    items.push({ label: 'Finance', children: financeChildren });
+    // One menu section per department, so Niyaz Finance can sit beside this one later.
+    items.push({ label: 'FMB Finance', children: financeChildren });
   }
 
   // Settings - admin only
