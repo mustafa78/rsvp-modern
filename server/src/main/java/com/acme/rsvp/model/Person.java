@@ -67,6 +67,10 @@ public class Person extends Auditable {
 	@Column(name = "account_expires_at")
 	private java.time.Instant accountExpiresAt;
 
+	/** When this person last set their own password. Null = not since tracking began (V39). */
+	@Column(name = "password_changed_at")
+	private java.time.Instant passwordChangedAt;
+
 	@Column(name = "is_hof", nullable = false)
 	private boolean hof = true;
 
@@ -205,6 +209,14 @@ public class Person extends Auditable {
 
 	public void setAccountExpiresAt(java.time.Instant accountExpiresAt) {
 		this.accountExpiresAt = accountExpiresAt;
+	}
+
+	public java.time.Instant getPasswordChangedAt() {
+		return passwordChangedAt;
+	}
+
+	public void setPasswordChangedAt(java.time.Instant passwordChangedAt) {
+		this.passwordChangedAt = passwordChangedAt;
 	}
 
 	public boolean isHof() {

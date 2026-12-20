@@ -77,6 +77,7 @@ public class AuthService {
 		p.setEmail(req.email());
 		p.setPickupZone(zone);
 		p.setPasswordHash(encoder.encode(req.password()));
+		p.setPasswordChangedAt(java.time.Instant.now());
 		// Self-registration always creates REGISTERED users with no expiration
 		p.setUserType(UserType.REGISTERED);
 		p.setAccountExpiresAt(null);
@@ -123,6 +124,7 @@ public class AuthService {
 			throw new IllegalArgumentException("Current password incorrect");
 		}
 		current.setPasswordHash(encoder.encode(req.newPassword()));
+		current.setPasswordChangedAt(java.time.Instant.now());
 		personRepo.save(current);
 	}
 
@@ -134,6 +136,7 @@ public class AuthService {
 			throw new BadCredentialsException("Invalid ITS number or password");
 		}
 		p.setPasswordHash(encoder.encode(req.newPassword()));
+		p.setPasswordChangedAt(java.time.Instant.now());
 		personRepo.save(p);
 	}
 
@@ -162,6 +165,7 @@ public class AuthService {
 				.orElseThrow(() -> new IllegalArgumentException("Invalid/expired token"));
 		Person p = t.getPerson();
 		p.setPasswordHash(encoder.encode(req.newPassword()));
+		p.setPasswordChangedAt(java.time.Instant.now());
 		personRepo.save(p);
 		t.setUsedAt(OffsetDateTime.now(ZoneOffset.UTC));
 		prtRepo.save(t);

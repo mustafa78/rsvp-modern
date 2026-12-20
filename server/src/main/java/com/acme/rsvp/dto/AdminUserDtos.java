@@ -20,6 +20,7 @@ public class AdminUserDtos {
             String email,
             String phone,
             Set<String> roles,
+            boolean locked,
             AccountStatus accountStatus,
             UserType userType,
             Instant accountExpiresAt,
