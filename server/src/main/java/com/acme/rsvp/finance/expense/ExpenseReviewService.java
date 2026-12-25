@@ -4,6 +4,9 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -31,13 +34,18 @@ import com.acme.rsvp.finance.expense.ExpenseDtos.SendBackRequest;
 import com.acme.rsvp.finance.expense.ExpenseLine.Status;
 import com.acme.rsvp.model.Person;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+
 /**
  * A fund's treasurer reviews that fund's part of each receipt: corrects the split, approves, sends
  * back, or undoes an approval. Lines of other funds are left to their own treasurers, except when a
  * treasurer says the split between funds is wrong.
  *
  * <p>Every change loads the receipt through ReceiptRepository.findByIdForUpdate before reading any
- * line status, so a review and a shopper's fix never overwrite each other.
+ * line status, so a review and a shopper's fix never overwrite each other. A change that sets or
+ * clears a line's year then locks the lines it changes and, last, the years involved: receipt, then
+ * lines, then years, the order paying and voiding use too, so no two of them wait on each other.
  */
 @Service
 @Transactional
@@ -46,6 +54,7 @@ public class ExpenseReviewService {
   static final String ENTITY = "EXPENSE";
   private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US);
   private static final String NOTHING_WAITING = "Nothing in this fund is waiting for review.";
+  static final String CHANGED = "This receipt changed. Review it again.";
 
   private final FinanceAccess access;
   private final FinanceAuditService audit;
@@ -54,6 +63,7 @@ public class ExpenseReviewService {
   private final FinanceYearRepository years;
   private final ReceiptService receiptService;
   private final FinanceDepartmentRepository departments;
+  @PersistenceContext private EntityManager entityManager;
 
   public ExpenseReviewService(FinanceAccess access, FinanceAuditService audit, ReceiptRepository receipts,
       ExpenseLineRepository lines, FinanceYearRepository years, ReceiptService receiptService,
@@ -117,20 +127,24 @@ public class ExpenseReviewService {
 
   /**
    * This fund's waiting lines become APPROVED, or SETTLED when nothing is to be repaid, and count in
-   * the fund's year. Nothing waiting: nothing changes.
+   * the fund's year. Only when they are exactly the lines the treasurer was shown; otherwise, as when
+   * nothing is waiting any more, the receipt changed and nothing does.
    */
   public ReviewReceiptDto approve(Person actor, String dept, Long id, ApproveRequest req) {
     FinanceDepartment d = access.require(actor, dept, Capability.EXPENSE_REVIEW);
     Loaded x = load(d, id);
     Receipt r = x.receipt();
     List<ExpenseLine> waiting = fundLines(d, x.lines(), Set.of(Status.WAITING));
-    if (waiting.isEmpty()) return review(d, receiptService.toDto(r));
+    requireShown(waiting, req.lineIds());
+    lockLines(waiting);
+    // The years last, locked, so none closes before this commits; a year closed meanwhile is not chosen.
+    List<FinanceYear> open = lockOpenYears(d);
 
-    boolean useOpenYear = req != null && req.useOpenYear();
     ReceiptDto before = receiptService.toDto(r);
     Status to = r.isNoRepayment() || r.isFundPaid() ? Status.SETTLED : Status.APPROVED;
     // Every line's year first, so a refusal leaves no line half changed.
-    List<Long> yearIds = waiting.stream().map(l -> yearFor(d, l.getExpenseDate(), useOpenYear).getId()).toList();
+    List<Long> yearIds = waiting.stream()
+        .map(l -> yearFor(open, d, l.getExpenseDate(), req.useOpenYear()).getId()).toList();
     OffsetDateTime now = OffsetDateTime.now();
     for (int i = 0; i < waiting.size(); i++) {
       ExpenseLine l = waiting.get(i);
@@ -160,13 +174,18 @@ public class ExpenseReviewService {
     }
     List<ExpenseLine> waiting = fundLines(d, x.lines(), Set.of(Status.WAITING));
     if (waiting.isEmpty()) throw new ConflictException(NOTHING_WAITING);
+    requireShown(waiting, req.lineIds());
+
+    List<ExpenseLine> changed = req.wrongShare()
+        ? x.lines().stream().filter(l -> l.getStatus() != Status.PAID).toList()
+        : waiting;
+    lockLines(changed);
+    // A wrong share also takes back other funds' approved parts; a closed year keeps its own.
+    requireOpenYears(changed, "This expense counts in a closed year, so it cannot be sent back.");
 
     String reason = req.reason().trim();
     ReceiptDto before = receiptService.toDto(r);
     OffsetDateTime now = OffsetDateTime.now();
-    List<ExpenseLine> changed = req.wrongShare()
-        ? x.lines().stream().filter(l -> l.getStatus() != Status.PAID).toList()
-        : waiting;
     for (ExpenseLine l : changed) {
       l.setStatus(Status.SENT_BACK);
       l.setSentBackReason(reason);
@@ -187,7 +206,8 @@ public class ExpenseReviewService {
 
   /**
    * Undoes this fund's approval: its APPROVED and SETTLED lines wait again and no longer count in a
-   * year. Paid lines stay paid. A receipt paid from the fund cannot be reopened.
+   * year. Paid lines stay paid. A receipt paid from the fund cannot be reopened, nor a line in a
+   * closed year.
    */
   public ReviewReceiptDto reopen(Person actor, String dept, Long id) {
     FinanceDepartment d = access.require(actor, dept, Capability.EXPENSE_REVIEW);
@@ -198,6 +218,8 @@ public class ExpenseReviewService {
     }
     List<ExpenseLine> approved = fundLines(d, x.lines(), Set.of(Status.APPROVED, Status.SETTLED));
     if (approved.isEmpty()) return review(d, receiptService.toDto(r));
+    lockLines(approved);
+    requireOpenYears(approved, "This expense counts in a closed year, so its approval cannot be undone.");
 
     ReceiptDto before = receiptService.toDto(r);
     OffsetDateTime now = OffsetDateTime.now();
@@ -215,12 +237,39 @@ public class ExpenseReviewService {
   /* ---------------------------------------------------------------- years */
 
   /**
-   * The year an expense dated `date` counts in: the fund's open year whose range contains the date,
-   * or with `useOpenYear` the open year that starts latest. Refused when the fund has no open year.
+   * Locks every year of the fund until the transaction ends and returns the open ones, latest start
+   * first. Each is re-read under the lock, so a year this transaction had already loaded before a
+   * close committed is seen closed.
    */
-  @Transactional(readOnly = true)
-  public FinanceYear yearFor(FinanceDepartment d, LocalDate date, boolean useOpenYear) {
-    List<FinanceYear> open = years.findByDepartmentIdAndStatusOrderByStartsOnDesc(d.getId(), FinanceYear.Status.OPEN);
+  List<FinanceYear> lockOpenYears(FinanceDepartment d) {
+    List<FinanceYear> all = years.findByDepartmentIdForUpdate(d.getId());
+    all.forEach(entityManager::refresh);
+    return all.stream()
+        .filter(y -> y.getStatus() == FinanceYear.Status.OPEN)
+        .sorted(Comparator.comparing(FinanceYear::getStartsOn).reversed())
+        .toList();
+  }
+
+  /**
+   * The years of these lines, locked until the transaction ends and re-read under the lock; each
+   * must be OPEN, or `message` is the refusal. Lines with no year need none.
+   */
+  void requireOpenYears(Collection<ExpenseLine> ls, String message) {
+    Set<Long> yearIds = ls.stream().map(ExpenseLine::getYearId).filter(Objects::nonNull).collect(Collectors.toSet());
+    if (yearIds.isEmpty()) return;
+    List<FinanceYear> locked = years.findByIdInForUpdate(yearIds);
+    locked.forEach(entityManager::refresh);
+    if (locked.stream().anyMatch(y -> y.getStatus() != FinanceYear.Status.OPEN)) {
+      throw new ConflictException(message);
+    }
+  }
+
+  /**
+   * The year an expense dated `date` counts in, among the fund's `open` years (latest start first,
+   * from lockOpenYears): the one whose range contains the date, or with `useOpenYear` the one that
+   * starts latest. Refused when the fund has no open year.
+   */
+  static FinanceYear yearFor(List<FinanceYear> open, FinanceDepartment d, LocalDate date, boolean useOpenYear) {
     if (open.isEmpty()) {
       throw new ConflictException("This fund has no open year. Ask the Super Admin to open one.");
     }
@@ -240,6 +289,20 @@ public class ExpenseReviewService {
     List<ExpenseLine> all = lines.findByReceiptIdOrderByIdAsc(r.getId());
     requireFundLine(d, all);
     return new Loaded(r, all);
+  }
+
+  /**
+   * The lines the treasurer was shown must be exactly the fund's waiting lines now; otherwise the
+   * shopper, or another review, changed the receipt in the meantime.
+   */
+  private static void requireShown(List<ExpenseLine> waiting, List<Long> shown) {
+    Set<Long> now = waiting.stream().map(ExpenseLine::getId).collect(Collectors.toSet());
+    if (waiting.isEmpty() || !now.equals(new HashSet<>(shown))) throw new ConflictException(CHANGED);
+  }
+
+  /** Locks the lines (in id order) after their receipt and before any year. */
+  private void lockLines(List<ExpenseLine> ls) {
+    if (!ls.isEmpty()) lines.findByIdInForUpdate(ls.stream().map(ExpenseLine::getId).toList());
   }
 
   private static void requireFundLine(FinanceDepartment d, List<ExpenseLine> all) {

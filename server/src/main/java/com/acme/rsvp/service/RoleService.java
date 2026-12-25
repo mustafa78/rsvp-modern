@@ -136,6 +136,7 @@ public class RoleService {
                 role.getDescription(),
                 role.isActive(),
                 role.isProtectedRole(),
+                role.isGrantRestricted(),
                 role.getCreatedAt(),
                 role.getUpdatedAt()
         );

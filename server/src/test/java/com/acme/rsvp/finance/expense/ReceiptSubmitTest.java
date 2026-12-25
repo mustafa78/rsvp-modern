@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,11 +26,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import com.acme.rsvp.exception.NotFoundException;
 import com.acme.rsvp.finance.FinanceDepartmentRepository;
+import com.acme.rsvp.finance.FinanceYear;
+import com.acme.rsvp.finance.FinanceYearRepository;
 import com.acme.rsvp.model.Event;
 import com.acme.rsvp.model.EventStatus;
 import com.acme.rsvp.model.IngredientStore;
@@ -61,6 +65,7 @@ class ReceiptSubmitTest extends PostgresIntegrationTest {
   @Autowired EventRepository events;
   @Autowired IngredientStoreRepository stores;
   @Autowired FinanceDepartmentRepository departments;
+  @Autowired FinanceYearRepository years;
   @Autowired ExpenseCategoryRepository categories;
   @Autowired ReceiptRepository receipts;
   @Autowired ReceiptFileRepository files;
@@ -193,7 +198,8 @@ class ReceiptSubmitTest extends PostgresIntegrationTest {
     MockHttpServletResponse file = call(shopper, HttpMethod.GET, "/files/" + fileId(dto));
     assertThat(file.getStatus()).isEqualTo(200);
     assertThat(file.getContentType()).isEqualTo("image/jpeg");
-    assertThat(file.getHeader("Cache-Control")).contains("private");
+    // A shared device must not keep the image readable after logout.
+    assertThat(file.getHeader("Cache-Control")).contains("no-store").doesNotContain("max-age");
     assertThat(file.getContentAsByteArray()).isEqualTo(JPEG);
   }
 
@@ -404,6 +410,78 @@ class ReceiptSubmitTest extends PostgresIntegrationTest {
     assertThat(call(a, HttpMethod.GET, "/team").getStatus()).isEqualTo(403);
   }
 
+  /** An open FMB year around today, so the fund can record an expense it paid. */
+  private void openFmbYear() {
+    FinanceYear y = new FinanceYear();
+    y.setDepartment(departments.findByCode("FMB").orElseThrow());
+    y.setLabel("T-FMB-" + TestData.nextIts());
+    y.setStartsOn(LocalDate.now().minusDays(100));
+    y.setEndsOn(LocalDate.now().plusDays(250));
+    y.setFirstUnitRate(BigDecimal.ZERO);
+    y.setMultiUnitRate(BigDecimal.ZERO);
+    y.setStatus(FinanceYear.Status.OPEN);
+    years.saveAndFlush(y);
+  }
+
+  /** An expense the FMB fund paid, recorded with a photo by a treasurer who is also a shopper. */
+  private JsonNode fundPaid(Person treasurer) throws Exception {
+    MockMultipartHttpServletRequestBuilder req = multipart(HttpMethod.POST, "/api/finance/FMB/expenses/fund-paid");
+    String body = "{\"storeName\":\"Bulk Mart\",\"purchasedOn\":\"" + LocalDate.now() + "\",\"total\":40.00,"
+        + "\"parts\":[" + part("FMB", null, category("FMB", "Groceries"), null, "40.00") + "]}";
+    req.file(new MockMultipartFile("data", "", "application/json", body.getBytes(StandardCharsets.UTF_8)));
+    req.file(new MockMultipartFile("files", "receipt", "application/octet-stream", JPEG));
+    req.cookie(data.session(treasurer));
+    return ok(mvc.perform(req).andReturn().getResponse());
+  }
+
+  /**
+   * An expense the fund paid is the fund's record, not a shopper's receipt: the shopping lead never
+   * sees it or its file, and it is not in the treasurer's own My expenses even when they shop too.
+   */
+  @Test
+  void aFundPaidExpenseIsNotAShoppersReceipt() throws Exception {
+    openFmbYear();
+    Person treasurer = who("FMB_TREASURER", "SHOPPER");
+    JsonNode paid = fundPaid(treasurer);
+    long id = paid.get("id").asLong();
+    long file = fileId(paid);
+    long own = ok(submit(treasurer, receipt("6.00", part("FMB", null, category("FMB", "Groceries"), null, "6.00")),
+        JPEG)).get("id").asLong();
+
+    Person lead = who("SHOPPING_COORDINATOR");
+    assertThat(ids(ok(call(lead, HttpMethod.GET, "/team")))).contains(own).doesNotContain(id);
+    assertThat(ids(ok(call(lead, HttpMethod.GET, "/team?shopperId=" + treasurer.getId())))).containsExactly(own);
+    assertThat(call(lead, HttpMethod.GET, "/files/" + file).getStatus()).isEqualTo(404);
+
+    JsonNode mine = ok(call(treasurer, HttpMethod.GET, "/mine"));
+    List<Long> mineIds = new ArrayList<>(ids(mine.get("open")));
+    mineIds.addAll(ids(mine.get("done")));
+    assertThat(mineIds).contains(own).doesNotContain(id);
+    // Nor can the shopper's own screens change or withdraw it.
+    assertThat(call(treasurer, HttpMethod.DELETE, "/receipts/" + id).getStatus()).isEqualTo(404);
+
+    // Those who read the fund's expenses, and the Super Admin, still open its file.
+    assertThat(call(treasurer, HttpMethod.GET, "/files/" + file).getStatus()).isEqualTo(200);
+    assertThat(call(who("FMB_SECRETARY"), HttpMethod.GET, "/files/" + file).getStatus()).isEqualTo(200);
+    assertThat(call(who("SUPER_ADMIN"), HttpMethod.GET, "/files/" + file).getStatus()).isEqualTo(200);
+  }
+
+  /** A finance role opens a fund's receipt files only after changing the default password. */
+  @Test
+  void aFinanceRoleOnTheDefaultPasswordCannotOpenReceiptFiles() throws Exception {
+    JsonNode dto = ok(submit(who("SHOPPER"),
+        receipt("9.00", part("FMB", null, category("FMB", "Groceries"), null, "9.00")), JPEG));
+    String path = "/files/" + fileId(dto);
+    for (String role : new String[] {"FMB_TREASURER", "FMB_SECRETARY", "FMB_TAKHMEEN"}) {
+      Person fresh = data.person(true, role);
+      assertThat(fresh.getPasswordChangedAt()).isNull();
+      assertThat(call(fresh, HttpMethod.GET, path).getStatus()).as(role).isEqualTo(404);
+      assertThat(call(who(role), HttpMethod.GET, path).getStatus()).as(role).isEqualTo(200);
+    }
+    // The lead's access is not a finance role's, so the rule does not apply to it.
+    assertThat(call(data.person(true, "SHOPPING_COORDINATOR"), HttpMethod.GET, path).getStatus()).isEqualTo(200);
+  }
+
   @Test
   void withdrawRemovesTheReceiptAndItsFiles() throws Exception {
     Person shopper = who("SHOPPER");
@@ -414,11 +492,23 @@ class ReceiptSubmitTest extends PostgresIntegrationTest {
     assertThat(fileStore.read(key)).isEqualTo(JPEG);
 
     assertThat(call(shopper, HttpMethod.DELETE, "/receipts/" + id).getStatus()).isEqualTo(204);
-    assertThatThrownBy(() -> fileStore.read(key)).isInstanceOf(NotFoundException.class);
     assertThat(receipts.findById(id)).isEmpty();
     JsonNode mine = ok(call(shopper, HttpMethod.GET, "/mine"));
     assertThat(mine.get("open")).isEmpty();
     assertThat(mine.get("done")).isEmpty();
+    // The bytes stay until the transaction commits, so a later failure cannot lose them.
+    assertThat(fileStore.read(key)).isEqualTo(JPEG);
+
+    // This test commits, so it removes what it committed itself.
+    TestTransaction.flagForCommit();
+    TestTransaction.end();
+    try {
+      assertThatThrownBy(() -> fileStore.read(key)).isInstanceOf(NotFoundException.class);
+    } finally {
+      jdbc.update("DELETE FROM finance_audit_log WHERE actor_id = ?", shopper.getId());
+      jdbc.update("DELETE FROM person_roles WHERE person_id = ?", shopper.getId());
+      jdbc.update("DELETE FROM persons WHERE id = ?", shopper.getId());
+    }
   }
 
   @Test
@@ -450,11 +540,76 @@ class ReceiptSubmitTest extends PostgresIntegrationTest {
     assertThat(fixed.get("lines").findValuesAsText("status")).containsExactlyInAnyOrder("APPROVED", "WAITING", "WAITING");
     assertThat(fixed.get("locked").asBoolean()).isTrue();
 
-    // The total of a locked receipt cannot change.
+    // A locked fix ignores the total it sends; the new parts must still come to what the approved part leaves.
     sql("UPDATE finance_expense_lines SET status = 'SENT_BACK' WHERE receipt_id = ? AND status = 'WAITING'", id);
     String bigger = receipt("60.00", part("NIYAZ", null, kitchen, null, "30.00"));
-    assertThat(send(HttpMethod.PUT, "/receipts/" + id, shopper,
-        bigger.substring(0, bigger.length() - 1) + keep).getStatus()).isEqualTo(400);
+    MockHttpServletResponse refused = send(HttpMethod.PUT, "/receipts/" + id, shopper,
+        bigger.substring(0, bigger.length() - 1) + keep);
+    assertThat(refused.getStatus()).isEqualTo(400);
+    assertThat(refused.getContentAsString()).contains("The parts add up to $30.00, not $20.00.");
+  }
+
+  /**
+   * A shopper fixing a sent-back part of a partly approved receipt sends the header the form has. The
+   * server keeps the receipt's own store, date, total, files and repayment choice and takes only the
+   * parts and the note, so a renamed or retired store never blocks the fix.
+   */
+  @Test
+  void aLockedFixKeepsTheHeader_whateverTheFormSends() throws Exception {
+    Person shopper = who("SHOPPER");
+    long groceries = category("FMB", "Groceries");
+    long kitchen = category("NIYAZ", "Kitchen supplies");
+    IngredientStore s = new IngredientStore();
+    s.setName("Test store " + TestData.nextIts());
+    s = stores.saveAndFlush(s);
+    String original = s.getName();
+    LocalDate bought = LocalDate.now().minusDays(2);
+    JsonNode dto = ok(submit(shopper, receipt("\"storeId\":" + s.getId(), bought, "50.00",
+        part("FMB", null, groceries, null, "30.00"), part("NIYAZ", null, kitchen, null, "20.00")), JPEG));
+    long id = dto.get("id").asLong();
+    long fileId = fileId(dto);
+    sql("UPDATE finance_expense_lines SET status = 'APPROVED' WHERE receipt_id = ? AND amount = 30.00", id);
+    sql("UPDATE finance_expense_lines SET status = 'SENT_BACK', sent_back_reason = 'Wrong fund' "
+        + "WHERE receipt_id = ? AND amount = 20.00", id);
+
+    // The store was renamed since; the form no longer finds it and sends the old name as typed.
+    sql("UPDATE ingredient_stores SET name = ? WHERE id = ?", "Renamed " + original, s.getId());
+    String byName = receipt("\"storeName\":\"" + original + "\"", bought, "50.00",
+        part("NIYAZ", null, kitchen, null, "20.00"));
+    JsonNode fixed = ok(send(HttpMethod.PUT, "/receipts/" + id, shopper,
+        byName.substring(0, byName.length() - 1) + ",\"note\":\"Moved to Niyaz\"}"));
+    assertThat(fixed.get("lines").findValuesAsText("status")).containsExactlyInAnyOrder("APPROVED", "WAITING");
+    assertThat(fixed.get("note").asText()).isEqualTo("Moved to Niyaz");
+
+    // Then retired: the fix still goes through.
+    sql("UPDATE finance_expense_lines SET status = 'SENT_BACK' WHERE receipt_id = ? AND status = 'WAITING'", id);
+    sql("UPDATE ingredient_stores SET active = FALSE WHERE id = ?", s.getId());
+    ok(send(HttpMethod.PUT, "/receipts/" + id, shopper, byName));
+
+    // A different total, store, date, repayment choice, file list and a new upload change nothing on the header.
+    sql("UPDATE finance_expense_lines SET status = 'SENT_BACK' WHERE receipt_id = ? AND status = 'WAITING'", id);
+    String other = "{\"storeName\":\"Other Grocer\",\"purchasedOn\":\"" + LocalDate.now() + "\",\"total\":99.00,"
+        + "\"noRepayment\":true,\"keepFileIds\":[],\"parts\":[" + part("NIYAZ", null, kitchen, null, "20.00") + "]}";
+    JsonNode kept = ok(send(HttpMethod.PUT, "/receipts/" + id, shopper, other, PDF));
+    assertThat(kept.get("total").decimalValue()).isEqualByComparingTo("50.00");
+    assertThat(kept.get("storeName").asText()).isEqualTo(original);
+    assertThat(kept.get("purchasedOn").asText()).isEqualTo(bought.toString());
+    assertThat(kept.get("noRepayment").asBoolean()).isFalse();
+    assertThat(kept.get("files")).hasSize(1);
+    assertThat(kept.get("files").get(0).get("id").asLong()).isEqualTo(fileId);
+    assertThat(jdbc.queryForObject("SELECT store_id FROM finance_receipts WHERE id = ?", Long.class, id))
+        .isEqualTo(s.getId());
+  }
+
+  @Test
+  void anAmountTooLargeToStoreIsRefusedPlainly() throws Exception {
+    Person shopper = who("SHOPPER");
+    long groceries = category("FMB", "Groceries");
+    MockHttpServletResponse total = submit(shopper,
+        receipt("100000000.00", part("FMB", null, groceries, null, "100000000.00")), JPEG);
+    assertThat(total.getStatus()).isEqualTo(400);
+    assertThat(total.getContentAsString()).contains("An amount can be at most $99,999,999.99.");
+    ok(submit(shopper, receipt("99999999.99", part("FMB", null, groceries, null, "99999999.99")), JPEG));
   }
 
   @Test
@@ -475,7 +630,9 @@ class ReceiptSubmitTest extends PostgresIntegrationTest {
     assertThat(changed.get("lines").get(0).get("fundCode").asText()).isEqualTo("NIYAZ");
     assertThat(changed.get("files")).hasSize(1);
     assertThat(changed.get("files").get(0).get("contentType").asText()).isEqualTo("application/pdf");
-    assertThatThrownBy(() -> fileStore.read(oldKey)).isInstanceOf(NotFoundException.class);
+    // The removed file's bytes are deleted only once the change commits (see the withdraw test, which
+    // commits); this test's transaction never does, so they are still there.
+    assertThat(fileStore.read(oldKey)).isEqualTo(JPEG);
   }
 
   @Test

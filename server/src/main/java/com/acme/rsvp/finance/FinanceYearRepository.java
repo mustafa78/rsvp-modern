@@ -27,4 +27,13 @@ public interface FinanceYearRepository extends JpaRepository<FinanceYear, Long> 
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query("select y from FinanceYear y where y.id in :ids order by y.id")
   List<FinanceYear> findByIdInForUpdate(@Param("ids") Collection<Long> ids);
+
+  /**
+   * Every year of the department, each row locked until the transaction ends, in id order. Approving
+   * and recording an expense paid from the fund take this lock before choosing a year, so a year
+   * cannot close between that choice and the commit.
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select y from FinanceYear y where y.department.id = :departmentId order by y.id")
+  List<FinanceYear> findByDepartmentIdForUpdate(@Param("departmentId") Long departmentId);
 }

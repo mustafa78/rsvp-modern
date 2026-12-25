@@ -1,6 +1,5 @@
 package com.acme.rsvp.finance.expense;
 
-import java.time.Duration;
 import java.util.List;
 
 import org.springframework.http.CacheControl;
@@ -89,7 +88,8 @@ public class ExpenseController {
     FileContent f = receipts.file(actor, fileId);
     return ResponseEntity.ok()
         .contentType(MediaType.parseMediaType(f.contentType()))
-        .cacheControl(CacheControl.maxAge(Duration.ofHours(1)).cachePrivate())
+        // Never kept: on a shared device the image must not stay readable after logout.
+        .cacheControl(CacheControl.noStore())
         .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline().build().toString())
         .body(f.bytes());
   }

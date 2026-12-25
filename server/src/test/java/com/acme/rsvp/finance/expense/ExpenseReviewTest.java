@@ -13,6 +13,17 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
+
+import javax.sql.DataSource;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +32,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.transaction.AfterTransaction;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 
@@ -55,6 +67,7 @@ class ExpenseReviewTest extends PostgresIntegrationTest {
   @Autowired ExpenseCategoryRepository categories;
   @Autowired JdbcTemplate jdbc;
   @Autowired ObjectMapper json;
+  @Autowired DataSource dataSource;
   @PersistenceContext EntityManager entityManager;
 
   private static byte[] jpeg() {
@@ -159,15 +172,36 @@ class ExpenseReviewTest extends PostgresIntegrationTest {
     return call(actor, method, "/api/finance" + path, body);
   }
 
+  /** Approves what the screen would show: the fund's waiting lines as they are now. */
   private MockHttpServletResponse approve(Person actor, String fund, long id, boolean useOpenYear) throws Exception {
+    return approve(actor, fund, id, useOpenYear, shown(id, fund));
+  }
+
+  private MockHttpServletResponse approve(Person actor, String fund, long id, boolean useOpenYear, List<Long> lineIds)
+      throws Exception {
     return finance(actor, HttpMethod.POST, "/" + fund + "/expenses/receipts/" + id + "/approve",
-        "{\"useOpenYear\":" + useOpenYear + "}");
+        "{\"useOpenYear\":" + useOpenYear + ",\"lineIds\":" + json(lineIds) + "}");
   }
 
   private MockHttpServletResponse sendBack(Person actor, String fund, long id, String reason, boolean wrongShare)
       throws Exception {
+    return sendBack(actor, fund, id, reason, wrongShare, shown(id, fund));
+  }
+
+  private MockHttpServletResponse sendBack(Person actor, String fund, long id, String reason, boolean wrongShare,
+      List<Long> lineIds) throws Exception {
     return finance(actor, HttpMethod.POST, "/" + fund + "/expenses/receipts/" + id + "/send-back",
-        "{\"reason\":\"" + reason + "\",\"wrongShare\":" + wrongShare + "}");
+        "{\"reason\":\"" + reason + "\",\"wrongShare\":" + wrongShare + ",\"lineIds\":" + json(lineIds) + "}");
+  }
+
+  /** The fund's waiting line ids, as the review screen shows them; a made-up id when there are none. */
+  private List<Long> shown(long receiptId, String fund) {
+    List<Long> ids = waitingIds(receiptId, fund);
+    return ids.isEmpty() ? List.of(0L) : ids;
+  }
+
+  private static String json(List<Long> ids) {
+    return "[" + ids.stream().map(String::valueOf).collect(Collectors.joining(",")) + "]";
   }
 
   private JsonNode ok(MockHttpServletResponse r) throws Exception {
@@ -185,6 +219,12 @@ class ExpenseReviewTest extends PostgresIntegrationTest {
   private Long yearId(long receiptId, String fund) {
     return jdbc.queryForObject("SELECT l.year_id FROM finance_expense_lines l JOIN finance_departments d "
         + "ON d.id = l.department_id WHERE l.receipt_id = ? AND d.code = ?", Long.class, receiptId, fund);
+  }
+
+  private List<Long> waitingIds(long receiptId, String fund) {
+    return jdbc.queryForList("SELECT l.id FROM finance_expense_lines l JOIN finance_departments d "
+        + "ON d.id = l.department_id WHERE l.receipt_id = ? AND d.code = ? AND l.status = 'WAITING' ORDER BY l.id",
+        Long.class, receiptId, fund);
   }
 
   private List<String> statuses(long receiptId) {
@@ -260,8 +300,12 @@ class ExpenseReviewTest extends PostgresIntegrationTest {
     Person treasurer = who("FMB_TREASURER");
     openYear("FMB");
     long id = submit(who("SHOPPER"), receipt("20.00", fmb(null, "20.00")));
-    ok(approve(treasurer, "FMB", id, false));
-    ok(approve(treasurer, "FMB", id, false));
+    List<Long> seen = waitingIds(id, "FMB");
+    ok(approve(treasurer, "FMB", id, false, seen));
+    // A second press sends lines that no longer wait: the receipt changed, and nothing else does.
+    MockHttpServletResponse again = approve(treasurer, "FMB", id, false, seen);
+    assertThat(again.getStatus()).isEqualTo(409);
+    assertThat(again.getContentAsString()).contains("This receipt changed. Review it again.");
     assertThat(statuses(id)).containsExactly("APPROVED");
     assertThat(auditRows(id, "APPROVE")).isEqualTo(1);
   }
@@ -470,5 +514,180 @@ class ExpenseReviewTest extends PostgresIntegrationTest {
     long id = submit(treasurer, receipt("20.00", fmb(null, "20.00")));
     ok(approve(treasurer, "FMB", id, false));
     assertThat(statuses(id)).containsExactly("APPROVED");
+  }
+
+  /* ---------------------------------------------------------------- what the treasurer saw */
+
+  @Test
+  void approvingOrSendingBackWhatTheTreasurerDidNotSeeIsRefused() throws Exception {
+    Person shopper = who("SHOPPER");
+    Person treasurer = who("FMB_TREASURER");
+    openYear("FMB");
+    long id = submit(shopper, receipt("20.00", fmb(null, "20.00")));
+    List<Long> seen = waitingIds(id, "FMB");
+
+    // The shopper changes the receipt while the review screen is open.
+    ok(shopperSends(HttpMethod.PUT, "/receipts/" + id, shopper, receipt("25.00", fmb(null, "25.00"))));
+
+    MockHttpServletResponse refused = approve(treasurer, "FMB", id, false, seen);
+    assertThat(refused.getStatus()).isEqualTo(409);
+    assertThat(refused.getContentAsString()).contains("This receipt changed. Review it again.");
+    MockHttpServletResponse notSent = sendBack(treasurer, "FMB", id, "Blurry photo", false, seen);
+    assertThat(notSent.getStatus()).isEqualTo(409);
+    assertThat(notSent.getContentAsString()).contains("This receipt changed. Review it again.");
+    assertThat(statuses(id)).containsExactly("WAITING");
+    assertThat(auditRows(id, "APPROVE")).isZero();
+    assertThat(auditRows(id, "SEND_BACK")).isZero();
+
+    // Showing only some of the waiting parts is a difference too.
+    long two = submit(shopper, receipt("30.00", fmb(null, "10.00"), fmb(null, "20.00")));
+    assertThat(approve(treasurer, "FMB", two, false, waitingIds(two, "FMB").subList(0, 1)).getStatus())
+        .isEqualTo(409);
+    assertThat(statuses(two)).containsOnly("WAITING");
+
+    assertThat(approve(treasurer, "FMB", id, false, List.of()).getStatus()).isEqualTo(400);
+    JsonNode dto = ok(approve(treasurer, "FMB", id, false, waitingIds(id, "FMB")));
+    assertThat(dto.get("receipt").get("total").decimalValue()).isEqualByComparingTo("25.00");
+    assertThat(statuses(id)).containsExactly("APPROVED");
+  }
+
+  /* ---------------------------------------------------------------- closed years */
+
+  @Test
+  void anApprovalInAClosedYearCannotBeUndone() throws Exception {
+    FinanceYear y = openYear("FMB");
+    Person fmbTreasurer = who("FMB_TREASURER");
+    long id = submit(who("SHOPPER"), receipt("50.00", fmb(null, "30.00"), niyaz("20.00")));
+    ok(approve(fmbTreasurer, "FMB", id, false));
+    sql("UPDATE finance_years SET status = 'CLOSED' WHERE id = ?", y.getId());
+
+    MockHttpServletResponse reopen = finance(fmbTreasurer, HttpMethod.POST, "/FMB/expenses/receipts/" + id + "/reopen", null);
+    assertThat(reopen.getStatus()).isEqualTo(409);
+    assertThat(reopen.getContentAsString()).contains("This expense counts in a closed year, so its approval cannot be undone.");
+    assertThat(status(id, "FMB")).isEqualTo("APPROVED");
+    assertThat(yearId(id, "FMB")).isEqualTo(y.getId());
+
+    // The Niyaz treasurer's "the split is wrong" would pull the FMB part out of its closed year.
+    Person niyazTreasurer = who("NIYAZ_TREASURER");
+    MockHttpServletResponse wrongShare = sendBack(niyazTreasurer, "NIYAZ", id, "The split looks wrong", true);
+    assertThat(wrongShare.getStatus()).isEqualTo(409);
+    assertThat(wrongShare.getContentAsString()).contains("This expense counts in a closed year, so it cannot be sent back.");
+    assertThat(status(id, "FMB")).isEqualTo("APPROVED");
+    assertThat(yearId(id, "FMB")).isEqualTo(y.getId());
+    assertThat(status(id, "NIYAZ")).isEqualTo("WAITING");
+
+    // A plain send-back touches only the Niyaz part, which has no year yet.
+    ok(sendBack(niyazTreasurer, "NIYAZ", id, "Blurry photo", false));
+    assertThat(status(id, "NIYAZ")).isEqualTo("SENT_BACK");
+    assertThat(status(id, "FMB")).isEqualTo("APPROVED");
+  }
+
+  /** A year committed outside the test's transaction, so a second connection can close it; removed afterwards. */
+  private Long committedYearId;
+
+  @AfterTransaction
+  void removeCommittedYear() throws Exception {
+    if (committedYearId == null) return;
+    try (Connection c = dataSource.getConnection();
+        PreparedStatement ps = c.prepareStatement("DELETE FROM finance_years WHERE id = ?")) {
+      c.setAutoCommit(true);
+      ps.setLong(1, committedYearId);
+      ps.executeUpdate();
+    }
+    committedYearId = null;
+  }
+
+  private long commitOpenFmbYear() throws Exception {
+    try (Connection c = dataSource.getConnection();
+        PreparedStatement ps = c.prepareStatement("INSERT INTO finance_years (department_id, label, starts_on, ends_on, "
+            + "first_unit_rate, multi_unit_rate, status) VALUES (?, ?, ?, ?, 0, 0, 'OPEN') RETURNING id")) {
+      c.setAutoCommit(true);
+      ps.setLong(1, departments.findByCode("FMB").orElseThrow().getId());
+      ps.setString(2, "T-CLOSING-" + TestData.nextIts());
+      ps.setObject(3, LocalDate.now().minusDays(100));
+      ps.setObject(4, LocalDate.now().plusDays(250));
+      try (ResultSet rs = ps.executeQuery()) {
+        rs.next();
+        committedYearId = rs.getLong(1);
+      }
+    }
+    return committedYearId;
+  }
+
+  /**
+   * Runs `action` while a second connection is closing the year: it holds the year's row lock with
+   * the status already CLOSED, and commits only once another session is waiting for a lock on the
+   * years table (or `action` has returned without waiting). So `action` either took the year lock and
+   * saw the year closed, or did not lock the year at all.
+   */
+  private MockHttpServletResponse whileTheYearCloses(long yearId, Callable<MockHttpServletResponse> action)
+      throws Exception {
+    try (Connection closer = dataSource.getConnection()) {
+      closer.setAutoCommit(false);
+      try (PreparedStatement lock = closer.prepareStatement("SELECT id FROM finance_years WHERE id = ? FOR UPDATE");
+          PreparedStatement close = closer.prepareStatement("UPDATE finance_years SET status = 'CLOSED' WHERE id = ?")) {
+        lock.setLong(1, yearId);
+        lock.executeQuery().close();
+        close.setLong(1, yearId);
+        close.executeUpdate();
+      }
+      AtomicBoolean returned = new AtomicBoolean();
+      CompletableFuture<Void> commit = CompletableFuture.runAsync(() -> {
+        try (Connection watcher = dataSource.getConnection();
+            PreparedStatement waiting = watcher.prepareStatement("SELECT count(*) FROM pg_stat_activity "
+                + "WHERE wait_event_type = 'Lock' AND query ILIKE '%finance_years%'")) {
+          watcher.setAutoCommit(true);
+          long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+          while (!returned.get() && System.nanoTime() < deadline) {
+            try (ResultSet rs = waiting.executeQuery()) {
+              rs.next();
+              if (rs.getLong(1) > 0) break;
+            }
+            Thread.sleep(10);
+          }
+          closer.commit();
+        } catch (Exception e) {
+          throw new IllegalStateException(e);
+        }
+      });
+      try {
+        return action.call();
+      } finally {
+        returned.set(true);
+        commit.get(60, TimeUnit.SECONDS);
+      }
+    }
+  }
+
+  @Test
+  void anApprovalWaitsForAYearBeingClosed_andThenRefuses() throws Exception {
+    long yearId = commitOpenFmbYear();
+    Person treasurer = who("FMB_TREASURER");
+    long id = submit(who("SHOPPER"), receipt("20.00", fmb(null, "20.00")));
+    List<Long> seen = waitingIds(id, "FMB");
+
+    MockHttpServletResponse r = whileTheYearCloses(yearId, () -> approve(treasurer, "FMB", id, false, seen));
+    assertThat(r.getStatus()).as(r.getContentAsString()).isEqualTo(409);
+    assertThat(statuses(id)).containsExactly("WAITING");
+    assertThat(yearId(id, "FMB")).isNull();
+  }
+
+  @Test
+  void aFundPaidExpenseWaitsForAYearBeingClosed_andThenRefuses() throws Exception {
+    long yearId = commitOpenFmbYear();
+    Person treasurer = who("FMB_TREASURER");
+    String store = "Closing Mart " + TestData.nextIts();
+    String body = "{\"storeName\":\"" + store + "\",\"purchasedOn\":\"" + LocalDate.now() + "\",\"total\":12.00,"
+        + "\"parts\":[" + fmb(null, "12.00") + "]}";
+
+    MockHttpServletResponse r = whileTheYearCloses(yearId, () -> {
+      MockMultipartHttpServletRequestBuilder req = multipart(HttpMethod.POST, "/api/finance/FMB/expenses/fund-paid");
+      req.file(new MockMultipartFile("data", "", "application/json", body.getBytes(StandardCharsets.UTF_8)));
+      req.cookie(data.session(treasurer));
+      return mvc.perform(req).andReturn().getResponse();
+    });
+    assertThat(r.getStatus()).as(r.getContentAsString()).isEqualTo(409);
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM finance_receipts WHERE store_name = ?", Integer.class, store))
+        .isZero();
   }
 }

@@ -80,8 +80,8 @@ public class ReceiptService {
   private static final Set<Status> LOCKING = Set.of(Status.APPROVED, Status.SETTLED, Status.PAID);
   private static final Set<Status> FINISHED = Set.of(Status.PAID, Status.SETTLED);
 
-  static final String LOCKED_FIELDS =
-      "Part of this receipt is approved, so its total, store, date, files and repayment choice cannot change.";
+  /** The most NUMERIC(10,2) holds. */
+  private static final BigDecimal MAX_AMOUNT = new BigDecimal("99999999.99");
 
   /** The receipt fields every save checks, after the store is resolved. */
   private record Header(Long storeId, String storeName, LocalDate purchasedOn, BigDecimal total) {}
@@ -191,7 +191,7 @@ public class ReceiptService {
   @Transactional(readOnly = true)
   public MineDto mine(Person actor) {
     requireShopper(actor);
-    List<ReceiptDto> all = toDtos(receipts.findBySubmittedByOrderByIdDesc(actor.getId()));
+    List<ReceiptDto> all = toDtos(receipts.findBySubmittedByAndFundPaidFalseOrderByIdDesc(actor.getId()));
     BigDecimal waiting = BigDecimal.ZERO.setScale(2);
     BigDecimal approved = BigDecimal.ZERO.setScale(2);
     List<ReceiptDto> open = new ArrayList<>();
@@ -199,8 +199,8 @@ public class ReceiptService {
     for (ReceiptDto r : all) {
       boolean finished = r.lines().stream().allMatch(l -> FINISHED.contains(Status.valueOf(l.status())));
       (finished ? done : open).add(r);
-      // A contribution, or a receipt paid from the fund, is never owed to the shopper.
-      if (r.noRepayment() || r.fundPaid()) continue;
+      // A contribution is never owed to the shopper.
+      if (r.noRepayment()) continue;
       for (LineDto l : r.lines()) {
         if (Status.WAITING.name().equals(l.status())) waiting = waiting.add(l.amount());
         if (Status.APPROVED.name().equals(l.status())) approved = approved.add(l.amount());
@@ -209,7 +209,10 @@ public class ReceiptService {
     return new MineDto(waiting, approved, open, done);
   }
 
-  /** Every shopper's receipts, newest first. `status` keeps receipts with a line in that status. */
+  /**
+   * Every shopper's receipts, newest first. `status` keeps receipts with a line in that status. An
+   * expense the fund paid is the fund's record, not a shopper's receipt, so it is never listed.
+   */
   @Transactional(readOnly = true)
   public List<ReceiptDto> team(Person actor, String status, Long shopperId) {
     if (actor == null || !(guard.isSuperAdmin(actor) || actor.getRoles().contains(SHOPPING_COORDINATOR))) {
@@ -223,8 +226,8 @@ public class ReceiptService {
         throw new IllegalArgumentException("Choose a status from the list.");
       }
     }
-    List<Receipt> list = shopperId == null ? receipts.findAllByOrderByIdDesc()
-        : receipts.findBySubmittedByOrderByIdDesc(shopperId);
+    List<Receipt> list = shopperId == null ? receipts.findByFundPaidFalseOrderByIdDesc()
+        : receipts.findBySubmittedByAndFundPaidFalseOrderByIdDesc(shopperId);
     String wantedName = wanted == null ? null : wanted.name();
     return toDtos(list).stream()
         .filter(r -> wantedName == null || r.lines().stream().anyMatch(l -> wantedName.equals(l.status())))
@@ -241,14 +244,20 @@ public class ReceiptService {
   }
 
   /**
-   * Who may see a receipt: the person who submitted it, the shopping lead, a Super Admin, and anyone
-   * who may read expenses of a fund the receipt has a line in.
+   * Who may see a receipt: a Super Admin; the person who submitted it and the shopping lead, unless
+   * the fund paid it (then it is the fund's record, not a shopper's receipt); and anyone who may read
+   * expenses of a fund the receipt has a line in, once they have changed the default password, as
+   * the finance screens require.
    */
   @Transactional(readOnly = true)
   public boolean maySee(Person actor, Receipt r) {
     if (actor == null) return false;
-    if (Objects.equals(r.getSubmittedBy(), actor.getId())) return true;
-    if (guard.isSuperAdmin(actor) || actor.getRoles().contains(SHOPPING_COORDINATOR)) return true;
+    if (guard.isSuperAdmin(actor)) return true;
+    if (!r.isFundPaid()) {
+      if (Objects.equals(r.getSubmittedBy(), actor.getId())) return true;
+      if (actor.getRoles().contains(SHOPPING_COORDINATOR)) return true;
+    }
+    if (actor.getPasswordChangedAt() == null) return false;
     Set<Long> fundIds = lines.findByReceiptIdOrderByIdAsc(r.getId()).stream()
         .map(ExpenseLine::getDepartmentId).collect(Collectors.toSet());
     return departments.findAllById(fundIds).stream()
@@ -282,7 +291,9 @@ public class ReceiptService {
 
   /**
    * Fixes a receipt. Before any part is approved everything may change. After that only the parts
-   * sent back may: they are replaced, and the new parts must add up to what the other parts leave.
+   * sent back, and the note, may: those parts are replaced, and the new ones must add up to what the
+   * other parts leave. The store, date, total, files and repayment choice the form sends are then
+   * ignored, so a store renamed or retired since never blocks the fix.
    */
   public ReceiptDto update(Person actor, Long id, SaveReceiptRequest req, List<MultipartFile> uploads) {
     requireShopper(actor);
@@ -295,36 +306,33 @@ public class ReceiptService {
       throw new ConflictException("This receipt has been approved and can no longer be changed.");
     }
 
-    List<ReceiptFile> existing = files.findByReceiptIdOrderByIdAsc(r.getId());
-    Set<Long> keepIds = req.keepFileIds() == null
-        ? existing.stream().map(ReceiptFile::getId).collect(Collectors.toSet())
-        : new HashSet<>(req.keepFileIds());
-    Set<Long> existingIds = existing.stream().map(ReceiptFile::getId).collect(Collectors.toSet());
-    if (!existingIds.containsAll(keepIds)) {
-      throw new IllegalArgumentException("Choose files that belong to this receipt.");
-    }
-    List<MultipartFile> newFiles = present(uploads);
-    Header h = header(req);
-    List<Part> parts = parts(req.parts(), h.purchasedOn());
-
+    Header h = null;
+    List<Part> parts;
     List<ExpenseLine> replaced;
+    List<MultipartFile> newFiles = List.of();
+    List<ReceiptFile> removed = List.of();
     if (locked) {
-      boolean unchanged = h.total().compareTo(r.getTotal()) == 0
-          && Objects.equals(h.storeId(), r.getStoreId())
-          && h.storeName().equals(r.getStoreName())
-          && h.purchasedOn().equals(r.getPurchasedOn())
-          && req.noRepayment() == r.isNoRepayment()
-          && keepIds.size() == existing.size()
-          && newFiles.isEmpty();
-      if (!unchanged) throw new IllegalArgumentException(LOCKED_FIELDS);
+      parts = parts(req.parts(), r.getPurchasedOn());
       BigDecimal kept = current.stream().filter(l -> l.getStatus() != Status.SENT_BACK)
           .map(ExpenseLine::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
       requireAddsUp(parts, r.getTotal().subtract(kept));
       replaced = sentBack;
     } else {
+      List<ReceiptFile> existing = files.findByReceiptIdOrderByIdAsc(r.getId());
+      Set<Long> keepIds = req.keepFileIds() == null
+          ? existing.stream().map(ReceiptFile::getId).collect(Collectors.toSet())
+          : new HashSet<>(req.keepFileIds());
+      Set<Long> existingIds = existing.stream().map(ReceiptFile::getId).collect(Collectors.toSet());
+      if (!existingIds.containsAll(keepIds)) {
+        throw new IllegalArgumentException("Choose files that belong to this receipt.");
+      }
+      newFiles = present(uploads);
+      h = header(req);
+      parts = parts(req.parts(), h.purchasedOn());
       requireAddsUp(parts, h.total());
       requireFileCount(keepIds.size() + newFiles.size());
       replaced = current;
+      removed = existing.stream().filter(f -> !keepIds.contains(f.getId())).toList();
     }
 
     ReceiptDto before = toDto(r);
@@ -341,12 +349,10 @@ public class ReceiptService {
     lines.flush();
     addLines(r, r.getSubmittedBy(), parts);
 
-    List<ReceiptFile> removed = existing.stream().filter(f -> !keepIds.contains(f.getId())).toList();
     files.deleteAll(removed);
     attach(r, saved);
     files.flush();
-    // The rows are gone; now the bytes. A failure here rolls the change back.
-    removed.forEach(f -> fileStore.delete(f.getStorageKey()));
+    deleteAfterCommit(removed);
 
     ReceiptDto after = toDto(r);
     Set<String> touched = new LinkedHashSet<>(funds(before));
@@ -371,7 +377,7 @@ public class ReceiptService {
     files.deleteAll(fileRows);
     receipts.delete(r);
     receipts.flush();
-    fileRows.forEach(f -> fileStore.delete(f.getStorageKey()));
+    deleteAfterCommit(fileRows);
     auditEach(funds(before), r.getId(), "WITHDRAW", before, null, actor);
   }
 
@@ -472,6 +478,8 @@ public class ReceiptService {
    */
   private Receipt own(Person actor, Long id) {
     Receipt r = receipts.findByIdForUpdate(id).orElseThrow(() -> new NotFoundException("Receipt not found"));
+    // An expense the fund paid is the fund's record, not a shopper's receipt.
+    if (r.isFundPaid()) throw new NotFoundException("Receipt not found");
     if (Objects.equals(r.getSubmittedBy(), actor.getId())) return r;
     if (maySee(actor, r)) {
       throw new ForbiddenException("Only the person who submitted this receipt can change it.");
@@ -547,10 +555,13 @@ public class ReceiptService {
     if (count > MAX_FILES) throw new IllegalArgumentException("A receipt can have at most 3 files.");
   }
 
-  /** At scale 2. More than two decimals is refused, never rounded. */
+  /** At scale 2. More than two decimals is refused, never rounded; so is more than NUMERIC(10,2) holds. */
   private static BigDecimal money(BigDecimal v) {
     if (v.stripTrailingZeros().scale() > 2) {
       throw new IllegalArgumentException("Amounts can have at most two decimal places.");
+    }
+    if (v.compareTo(MAX_AMOUNT) > 0) {
+      throw new IllegalArgumentException("An amount can be at most $99,999,999.99.");
     }
     return v.setScale(2);
   }
@@ -623,6 +634,25 @@ public class ReceiptService {
       });
     }
     return saved;
+  }
+
+  /**
+   * Deletes these files' bytes once the transaction has committed. If it rolls back, their rows come
+   * back, so the bytes must still be there.
+   */
+  private void deleteAfterCommit(List<ReceiptFile> gone) {
+    if (gone.isEmpty()) return;
+    List<String> keys = gone.stream().map(ReceiptFile::getStorageKey).toList();
+    if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+      keys.forEach(this::deleteQuietly);
+      return;
+    }
+    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+      @Override
+      public void afterCommit() {
+        keys.forEach(ReceiptService.this::deleteQuietly);
+      }
+    });
   }
 
   private void deleteQuietly(String key) {

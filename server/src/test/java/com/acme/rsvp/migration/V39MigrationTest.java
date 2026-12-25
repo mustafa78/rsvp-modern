@@ -27,6 +27,13 @@ class V39MigrationTest extends PostgresIntegrationTest {
   }
 
   @Test
+  void onlyTheShoppingCoordinatorIsGrantRestricted() {
+    // V45: only a Super Admin gives or removes it, but it does not lock the account.
+    assertThat(jdbc.queryForList("select name from roles where grant_restricted order by name", String.class))
+        .containsExactly("SHOPPING_COORDINATOR");
+  }
+
+  @Test
   void newRolesAreActive() {
     assertThat(jdbc.queryForObject(
         "select count(*) from roles where active and name in ('SUPER_ADMIN','FMB_TAKHMEEN','FMB_TREASURER')",

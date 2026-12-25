@@ -65,6 +65,10 @@ public class FinanceAccess {
 
   public boolean has(Person actor, FinanceDepartment d, Capability capability) {
     if (guard.isSuperAdmin(actor)) return true;
+    // A fund with no income (no pledge role, such as Niyaz) has no income records to read or add to.
+    boolean income = capability == Capability.READ || capability == Capability.PLEDGE
+        || capability == Capability.COLLECT;
+    if (income && !d.hasIncome()) return false;
     boolean pledge = holds(actor, d.getPledgeRole());
     boolean collect = holds(actor, d.getCollectRole());
     boolean secretary = holds(actor, d.getSecretaryRole());

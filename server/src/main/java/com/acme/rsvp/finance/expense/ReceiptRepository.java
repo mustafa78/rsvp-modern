@@ -11,9 +11,11 @@ import org.springframework.data.repository.query.Param;
 import jakarta.persistence.LockModeType;
 
 public interface ReceiptRepository extends JpaRepository<Receipt, Long> {
-  List<Receipt> findBySubmittedByOrderByIdDesc(Long submittedBy);
+  /** A person's own receipts, newest first. An expense the fund paid is the fund's, never listed here. */
+  List<Receipt> findBySubmittedByAndFundPaidFalseOrderByIdDesc(Long submittedBy);
 
-  List<Receipt> findAllByOrderByIdDesc();
+  /** Every shopper's receipts, newest first, without the expenses the fund paid. */
+  List<Receipt> findByFundPaidFalseOrderByIdDesc();
 
   /** Receipts with a line of this fund in this status, oldest first. */
   @Query("select r from Receipt r where exists (select 1 from ExpenseLine l where l.receiptId = r.id "

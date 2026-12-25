@@ -162,6 +162,49 @@ class ExpenseAccessTest extends PostgresIntegrationTest {
     assertThat(codes(departmentsOf(janab))).containsExactlyInAnyOrder("FMB", "NIYAZ");
   }
 
+  /** The Niyaz fund has no income, so its treasurer reads and records none, even by a hand-made request. */
+  @Test
+  void aFundWithoutIncomeGivesNoIncomeAccess() throws Exception {
+    Person treasurer = who("NIYAZ_TREASURER");
+    FinanceDepartment niyaz = departments.findByCode("NIYAZ").orElseThrow();
+    for (Capability c : new Capability[] {Capability.READ, Capability.PLEDGE, Capability.COLLECT}) {
+      assertThat(access.has(treasurer, niyaz, c)).as(c.name()).isFalse();
+    }
+    for (Capability c : new Capability[] {Capability.EXPENSE_READ, Capability.EXPENSE_REVIEW, Capability.EXPENSE_SETUP}) {
+      assertThat(access.has(treasurer, niyaz, c)).as(c.name()).isTrue();
+    }
+    JsonNode dto = departmentsOf(treasurer).get(0);
+    assertThat(dto.get("canSeeIncome").asBoolean()).isFalse();
+    assertThat(dto.get("canCollect").asBoolean()).isFalse();
+    assertThat(dto.get("canPledge").asBoolean()).isFalse();
+
+    FinanceYear y = new FinanceYear();
+    y.setDepartment(niyaz);
+    y.setLabel("T-NIYAZ-INCOME");
+    y.setStartsOn(LocalDate.of(2027, 3, 10));
+    y.setEndsOn(LocalDate.of(2028, 2, 27));
+    y.setFirstUnitRate(BigDecimal.ZERO);
+    y.setMultiUnitRate(BigDecimal.ZERO);
+    y.setStatus(FinanceYear.Status.OPEN);
+    y = years.saveAndFlush(y);
+    Person family = data.person(true);
+    String yp = "/api/finance/NIYAZ/years/" + y.getId();
+    assertThat(status(treasurer, HttpMethod.GET, yp + "/families")).isEqualTo(403);
+    assertThat(status(treasurer, HttpMethod.GET, yp + "/families/" + family.getId())).isEqualTo(403);
+    String payment = "{\"personId\":" + family.getId() + ",\"paidOn\":\"" + LocalDate.now()
+        + "\",\"method\":\"CHECK\",\"reference\":\"1042\",\"lines\":[{\"kind\":\"OTHER\",\"amount\":5}]}";
+    MockHttpServletResponse paid = mvc.perform(request(HttpMethod.POST, yp + "/payments").cookie(data.session(treasurer))
+        .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(payment)).andReturn().getResponse();
+    assertThat(paid.getStatus()).isEqualTo(403);
+
+    // The FMB treasurer keeps income access to FMB.
+    Person fmbTreasurer = who("FMB_TREASURER");
+    FinanceDepartment fmb = departments.findByCode("FMB").orElseThrow();
+    assertThat(access.has(fmbTreasurer, fmb, Capability.COLLECT)).isTrue();
+    assertThat(access.has(fmbTreasurer, fmb, Capability.READ)).isTrue();
+    assertThat(departmentsOf(fmbTreasurer).get(0).get("canCollect").asBoolean()).isTrue();
+  }
+
   @Test
   void adminIsRefusedEverywhereInFinanceAndExpenses() throws Exception {
     Person admin = who("ADMIN");

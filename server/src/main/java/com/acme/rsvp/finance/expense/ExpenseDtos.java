@@ -80,11 +80,19 @@ public final class ExpenseDtos {
   /** The treasurer's new split of this fund's waiting share. */
   public record ResplitRequest(@NotEmpty List<@Valid PartRequest> parts) {}
 
-  /** `useOpenYear`: count the lines in the fund's open year when no open year covers their date. */
-  public record ApproveRequest(boolean useOpenYear) {}
+  /**
+   * `useOpenYear`: count the lines in the fund's open year when no open year covers their date.
+   * `lineIds`: the fund's waiting lines the treasurer was shown; refused when they are no longer
+   * exactly the waiting lines.
+   */
+  public record ApproveRequest(boolean useOpenYear, @NotEmpty List<@NotNull Long> lineIds) {}
 
-  /** `wrongShare`: the split between funds is wrong, so every part not yet paid goes back too. */
-  public record SendBackRequest(@NotBlank @Size(max = 300) String reason, boolean wrongShare) {}
+  /**
+   * `wrongShare`: the split between funds is wrong, so every part not yet paid goes back too.
+   * `lineIds`: as for approval.
+   */
+  public record SendBackRequest(@NotBlank @Size(max = 300) String reason, boolean wrongShare,
+      @NotEmpty List<@NotNull Long> lineIds) {}
 
   /* ---------------------------------------------------------------- paying, lists and counts */
 

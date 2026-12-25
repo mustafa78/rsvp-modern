@@ -103,10 +103,10 @@ public class FinanceExpenseController {
     return review.resplit(actor, dept, id, req);
   }
 
-  /** The body may be left out: the lines then count in the year that covers their date. */
+  /** The body names the waiting lines the treasurer was shown, so it is required. */
   @PostMapping("/{dept}/expenses/receipts/{id}/approve")
   public ReviewReceiptDto approve(@AuthenticationPrincipal Person actor, @PathVariable String dept,
-      @PathVariable Long id, @RequestBody(required = false) ApproveRequest req) {
+      @PathVariable Long id, @Valid @RequestBody ApproveRequest req) {
     return review.approve(actor, dept, id, req);
   }
 

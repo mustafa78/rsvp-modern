@@ -197,7 +197,7 @@ public class PayoutService {
             && Objects.equals(l.getPayeePersonId(), req.payeePersonId())
             && l.getYearId() != null);
     if (!allPayable) throw new ConflictException(CHANGED);
-    requireOpenYears(paying, "This expense counts in a closed year, so it cannot be paid.");
+    review.requireOpenYears(paying, "This expense counts in a closed year, so it cannot be paid.");
 
     Payout p = new Payout();
     p.setDepartmentId(d.getId());
@@ -232,7 +232,7 @@ public class PayoutService {
     lockReceipts(lines.findReceiptIdsOfPayout(p.getId()));
     List<ExpenseLine> paid = lines.findByPayoutIdForUpdate(p.getId());
     if (paid.stream().anyMatch(l -> l.getStatus() != Status.PAID)) throw new ConflictException(CHANGED);
-    requireOpenYears(paid, "This payout counts in a closed year, so it cannot be voided.");
+    review.requireOpenYears(paid, "This payout counts in a closed year, so it cannot be voided.");
 
     PayoutAudit before = auditOf(p, paid);
     OffsetDateTime now = OffsetDateTime.now();
@@ -264,9 +264,11 @@ public class PayoutService {
     if (parts.stream().anyMatch(p -> !Objects.equals(p.fund().getId(), d.getId()))) {
       throw new IllegalArgumentException("Every part must be in " + d.getName() + ".");
     }
-    // Every year first, so a refusal saves nothing.
+    // Every year first, so a refusal saves nothing. The years stay locked until this commits, so none
+    // closes in between; the receipt and lines are new, so nobody else can hold their locks.
+    List<FinanceYear> open = review.lockOpenYears(d);
     List<Long> yearIds = parts.stream()
-        .map(p -> review.yearFor(d, p.expenseDate(), req.useOpenYear()).getId()).toList();
+        .map(p -> ExpenseReviewService.yearFor(open, d, p.expenseDate(), req.useOpenYear()).getId()).toList();
 
     Receipt r = receiptService.saveFundPaid(actor, req, parts, files);
     List<ExpenseLine> created = receiptService.addLines(r, null, parts);
@@ -294,15 +296,6 @@ public class PayoutService {
   /** Locks the receipts in ascending id order, the order every multi-receipt change uses. */
   private void lockReceipts(Collection<Long> receiptIds) {
     receiptIds.stream().sorted().forEach(id -> receipts.findByIdForUpdate(id));
-  }
-
-  /** The years of these lines, locked; each must be OPEN. */
-  private void requireOpenYears(List<ExpenseLine> ls, String message) {
-    Set<Long> yearIds = ls.stream().map(ExpenseLine::getYearId).filter(Objects::nonNull).collect(Collectors.toSet());
-    if (yearIds.isEmpty()) return;
-    if (years.findByIdInForUpdate(yearIds).stream().anyMatch(y -> y.getStatus() != FinanceYear.Status.OPEN)) {
-      throw new ConflictException(message);
-    }
   }
 
   private static Payout.Method method(String raw) {

@@ -164,9 +164,13 @@ class ExpensePayoutTest extends PostgresIntegrationTest {
     return call(actor, method, "/api/finance" + path, body);
   }
 
+  /** Approves the fund's waiting lines of the receipt, as the review screen shows them. */
   private void approve(String fund, long receiptId) throws Exception {
+    String ids = jdbc.queryForList("SELECT l.id FROM finance_expense_lines l JOIN finance_departments d "
+        + "ON d.id = l.department_id WHERE l.receipt_id = ? AND d.code = ? AND l.status = 'WAITING' ORDER BY l.id",
+        Long.class, receiptId, fund).stream().map(String::valueOf).collect(Collectors.joining(","));
     ok(finance(who(fund + "_TREASURER"), HttpMethod.POST, "/" + fund + "/expenses/receipts/" + receiptId + "/approve",
-        "{\"useOpenYear\":false}"));
+        "{\"useOpenYear\":false,\"lineIds\":[" + ids + "]}"));
   }
 
   /** A receipt of one FMB part, submitted and approved. */
