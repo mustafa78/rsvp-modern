@@ -271,6 +271,18 @@ class EndpointAccessTest extends PostgresIntegrationTest {
     put("/api/finance/999999/expense-categories/999999", FINANCE);
     delete("/api/finance/999999/expense-categories/999999", FINANCE);
 
+    // ---- Expenses. The URL rule admits shoppers, the shopping lead and the Super Admin; each row
+    //      lists who gets through the service. 999999 is no receipt or file, so those get "not found".
+    get("/api/expenses/options", Set.of(SHOPPER, SUPER_ADMIN));
+    get("/api/expenses/mine", Set.of(SHOPPER, SUPER_ADMIN));
+    post("/api/expenses/receipts", Set.of(SHOPPER, SUPER_ADMIN));
+    put("/api/expenses/receipts/999999", Set.of(SHOPPER, SUPER_ADMIN));
+    delete("/api/expenses/receipts/999999", Set.of(SHOPPER, SUPER_ADMIN));
+    get("/api/expenses/team", Set.of(SHOPPING, SUPER_ADMIN));
+    // Any receipt file: the finance roles too, and the service decides which file each may see.
+    get("/api/expenses/files/999999", Set.of(SHOPPER, SHOPPING, SUPER_ADMIN,
+        FMB_TAKHMEEN, FMB_TREASURER, FMB_SECRETARY, NIYAZ_TREASURER, NIYAZ_SECRETARY));
+
     get("/api/admin/users", Set.of(ADMIN, NIYAZ)); // Niyaz coordinator picks a host from this list
     post("/api/admin/users", ADMIN_ONLY);
     get("/api/admin/users/999999", ADMIN_ONLY);

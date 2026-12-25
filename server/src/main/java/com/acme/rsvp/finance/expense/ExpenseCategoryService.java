@@ -122,7 +122,7 @@ public class ExpenseCategoryService {
     }
   }
 
-  private static CategoryDto toDto(ExpenseCategory c, long uses) {
+  static CategoryDto toDto(ExpenseCategory c, long uses) {
     return new CategoryDto(c.getId(), c.getName(), c.isActive(), c.isSystem(),
         ExpenseCategory.OTHER.equals(c.getSystemCode()), uses);
   }

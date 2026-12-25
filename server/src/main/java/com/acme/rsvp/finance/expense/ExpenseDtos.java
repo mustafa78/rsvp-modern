@@ -1,9 +1,17 @@
 package com.acme.rsvp.finance.expense;
 
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
-/** Request and response shapes for the expense endpoints under /api/finance. */
+/** Request and response shapes for the expense endpoints under /api/finance and /api/expenses. */
 public final class ExpenseDtos {
   private ExpenseDtos() {}
 
@@ -12,4 +20,46 @@ public final class ExpenseDtos {
 
   /** `active` null leaves it as it is (a new category starts active). */
   public record SaveCategoryRequest(@NotBlank @Size(max = 60) String name, Boolean active) {}
+
+  /* ---------------------------------------------------------------- receipts */
+
+  /**
+   * One part of a receipt. `fundCode` is required when `eventId` is null; with an event the fund
+   * follows the event type (THAALI to FMB, NIYAZ to NIYAZ).
+   */
+  public record PartRequest(String fundCode, Long eventId, @NotNull Long categoryId,
+      @Size(max = 200) String description, @NotNull BigDecimal amount) {}
+
+  /**
+   * A new receipt, or the fixed version of one. A store comes from `storeId` or a typed `storeName`.
+   * `keepFileIds` (on a change) names the files already on the receipt to keep; null keeps them all.
+   */
+  public record SaveReceiptRequest(Long storeId, @Size(max = 100) String storeName, @NotNull LocalDate purchasedOn,
+      @NotNull BigDecimal total, @Size(max = 500) String note, boolean noRepayment,
+      @NotEmpty List<@Valid PartRequest> parts, List<Long> keepFileIds) {}
+
+  /** `paidOn`: the payout's date once the line is PAID. */
+  public record LineDto(Long id, String fundCode, String fundName, Long eventId, String eventLabel,
+      boolean eventCancelled, Long categoryId, String categoryName, String description, BigDecimal amount,
+      String status, String sentBackReason, LocalDate paidOn) {}
+
+  public record FileDto(Long id, String contentType, long sizeBytes) {}
+
+  /** `locked`: a line is APPROVED, SETTLED or PAID, so only sent-back parts may change. */
+  public record ReceiptDto(Long id, Long shopperId, String shopperName, String storeName, LocalDate purchasedOn,
+      BigDecimal total, String note, boolean noRepayment, boolean fundPaid, boolean locked,
+      List<LineDto> lines, List<FileDto> files, Instant createdAt) {}
+
+  /** A shopper's own receipts. `open`: any line not yet PAID or SETTLED. `waiting`/`approved`: owed to them. */
+  public record MineDto(BigDecimal waiting, BigDecimal approved, List<ReceiptDto> open, List<ReceiptDto> done) {}
+
+  /** What the "Add a receipt" form offers. */
+  public record OptionsDto(List<StoreOption> stores, List<FundOption> funds, List<EventOption> events) {}
+
+  public record StoreOption(Long id, String name) {}
+
+  /** `categories`: active, never CATERING or CLEANING, most used first. */
+  public record FundOption(String code, String name, List<CategoryDto> categories) {}
+
+  public record EventOption(Long id, String type, String label, LocalDate date, boolean cancelled, String fundCode) {}
 }

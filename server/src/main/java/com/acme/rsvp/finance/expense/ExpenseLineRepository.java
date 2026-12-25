@@ -1,5 +1,6 @@
 package com.acme.rsvp.finance.expense;
 
+import java.util.Collection;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -8,6 +9,8 @@ import org.springframework.data.repository.query.Param;
 
 public interface ExpenseLineRepository extends JpaRepository<ExpenseLine, Long> {
   List<ExpenseLine> findByReceiptIdOrderByIdAsc(Long receiptId);
+
+  List<ExpenseLine> findByReceiptIdInOrderByIdAsc(Collection<Long> receiptIds);
 
   long countByCategoryId(Long categoryId);
 
