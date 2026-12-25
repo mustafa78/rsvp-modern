@@ -42,9 +42,16 @@ else
     exit 1
 fi
 
+# Back up uploaded receipt files (docker cp streams a tar archive; no extra image is needed)
+RECEIPTS_FILE="${BACKUP_DIR}/rsvp_prod_receipts_${TIMESTAMP}.tar.gz"
+docker cp rsvp-prod-server-1:/data/receipts - | gzip > "$RECEIPTS_FILE"
+RECEIPTS_SIZE=$(du -h "$RECEIPTS_FILE" | cut -f1)
+echo "$(date '+%Y-%m-%d %H:%M:%S') - Receipts backup completed: $RECEIPTS_FILE ($RECEIPTS_SIZE)"
+
 # Remove backups older than retention period
 echo "$(date '+%Y-%m-%d %H:%M:%S') - Cleaning up backups older than $RETENTION_DAYS days..."
 find "$BACKUP_DIR" -name "rsvp_prod_*.sql.gz" -type f -mtime +$RETENTION_DAYS -delete
+find "$BACKUP_DIR" -name "rsvp_prod_receipts_*.tar.gz" -type f -mtime +$RETENTION_DAYS -delete
 
 # List remaining backups
 BACKUP_COUNT=$(find "$BACKUP_DIR" -name "rsvp_prod_*.sql.gz" -type f | wc -l)

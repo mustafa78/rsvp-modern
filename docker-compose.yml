@@ -55,6 +55,9 @@ services:
       ZOOM_OAUTH_URL: ${ZOOM_OAUTH_URL:-https://zoom.us/oauth/token}
       ZOOM_BASE_URL: ${ZOOM_BASE_URL:-https://api.zoom.us}
       ZOOM_DEFAULT_HOST_NAME: ${ZOOM_DEFAULT_HOST_NAME:-FMB}
+      RECEIPTS_DIR: /data/receipts
+    volumes:
+      - receipts:/data/receipts
     depends_on:
       db:
         condition: service_healthy
@@ -75,3 +78,4 @@ services:
 
 volumes:
   pgdata:
+  receipts:

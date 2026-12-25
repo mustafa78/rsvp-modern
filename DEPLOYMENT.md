@@ -622,6 +622,24 @@ SPRING_DATASOURCE_USERNAME=rsvp SPRING_DATASOURCE_PASSWORD=rsvp \
 
 ---
 
+## Receipt files
+
+Receipt photos and PDFs uploaded with expenses are stored in the Docker volume `receipts`, mounted at `/data/receipts` in the `server` container (set by `RECEIPTS_DIR`). In production the full volume name is `rsvp-prod_receipts`. Only the file name and type are kept in the database, so the database alone is not a complete backup.
+
+`scripts/backup-prod-db.sh` now saves them too, as `backups/rsvp_prod_receipts_<timestamp>.tar.gz` next to each database dump, with the same 30-day cleanup. It uses `docker cp` from the running server container, so no extra image is pulled.
+
+Restore (the archive holds a top-level `receipts/` folder):
+
+```bash
+docker cp - rsvp-prod-server-1:/data < <(gunzip -c backups/rsvp_prod_receipts_YYYYMMDD_HHMMSS.tar.gz)
+```
+
+Restore the database from the dump taken at the same time, so every receipt row finds its file.
+
+Before deploying, check free disk space. `df -h /` must show at least 5 GB free.
+
+---
+
 ## Quick Reference
 
 ### URLs (Development)
