@@ -1,6 +1,6 @@
 import { ReactNode, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { LINE_TEXT, LINE_TONE, Receipt, fileUrl, lineFor, usd } from '../../lib/expenses';
+import { LINE_TEXT, LINE_TONE, Receipt, fileUrl, lineFor, dollars } from '../../lib/expenses';
 import { Avatar, LockIcon, StatusPill, btn, card, dateText } from '../admin/finance/ui';
 
 /**
@@ -21,7 +21,7 @@ export default function ReceiptCard({ receipt: r, showShopper = false, onWithdra
   const parts = r.lines.length;
 
   return (
-    <article className={`${card} p-4`} aria-label={`Receipt from ${r.storeName}, ${usd(r.total)}`}>
+    <article className={`${card} p-4`} aria-label={`Receipt from ${r.storeName}, ${dollars(r.total)}`}>
       {showShopper && r.shopperName && (
         <div className="mb-3 flex items-center gap-2">
           <Avatar name={r.shopperName} />
@@ -40,7 +40,7 @@ export default function ReceiptCard({ receipt: r, showShopper = false, onWithdra
             </span>
           )}
         </div>
-        <div className="flex-shrink-0 text-right text-lg font-semibold tabular-nums text-gray-900">{usd(r.total)}</div>
+        <div className="flex-shrink-0 text-right text-lg font-semibold tabular-nums text-gray-900">{dollars(r.total)}</div>
       </div>
 
       {sentBack.length > 0 && (
@@ -69,7 +69,7 @@ export default function ReceiptCard({ receipt: r, showShopper = false, onWithdra
                 {l.eventCancelled && <span className="ml-1.5 text-xs font-normal text-red-700">(cancelled)</span>}
               </div>
               <div className="text-gray-500">
-                {l.categoryName ?? 'Category'} · <span className="tabular-nums">{usd(l.amount)}</span>
+                {l.categoryName ?? 'Category'} · <span className="tabular-nums">{dollars(l.amount)}</span>
               </div>
               {l.description && <div className="break-words text-gray-500">{l.description}</div>}
               {l.status === 'PAID' && l.paidOn && <div className="text-xs text-gray-500">Paid on {dateText(l.paidOn)}</div>}

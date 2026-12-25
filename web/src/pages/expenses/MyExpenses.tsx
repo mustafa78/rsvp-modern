@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { errMsg } from '../../lib/webinars';
-import { isShopper, useMine, useMyRoles, usd } from '../../lib/expenses';
+import { isShopper, useMine, useMyRoles, dollars } from '../../lib/expenses';
 import { Notice, PlusIcon, Segmented, btn, card } from '../admin/finance/ui';
 import ReceiptCard, { NotAllowed } from './ReceiptCard';
 
@@ -52,16 +52,16 @@ export default function MyExpenses() {
         {mine.isLoading ? (
           <div className="mt-2 h-9 w-32 animate-pulse rounded bg-gray-100" aria-busy="true" />
         ) : (
-          <div className="mt-1 text-3xl font-bold tabular-nums text-gray-900">{usd(owed)}</div>
+          <div className="mt-1 text-3xl font-bold tabular-nums text-gray-900">{dollars(owed)}</div>
         )}
         <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-gray-100 pt-3">
           <div>
             <dt className="text-xs text-gray-500">Waiting for review</dt>
-            <dd className="text-base font-semibold tabular-nums text-amber-800">{usd(data?.waiting ?? 0)}</dd>
+            <dd className="text-base font-semibold tabular-nums text-amber-800">{dollars(data?.waiting ?? 0)}</dd>
           </div>
           <div>
             <dt className="text-xs text-gray-500">Approved, to be paid</dt>
-            <dd className="text-base font-semibold tabular-nums text-emerald-800">{usd(data?.approved ?? 0)}</dd>
+            <dd className="text-base font-semibold tabular-nums text-emerald-800">{dollars(data?.approved ?? 0)}</dd>
           </div>
         </dl>
       </section>

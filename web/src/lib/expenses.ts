@@ -130,9 +130,15 @@ export function toCents(text: string): number | null {
   return Number(whole || '0') * 100 + Number((frac + '00').slice(0, 2));
 }
 
-/** Dollars with cents always shown, as on a receipt: $42.50, $100.00. */
-export function usd(value: number): string {
-  return value.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const DOLLARS = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/**
+ * An amount on the expense screens, always with cents and thousands separators: $142.50, $5.00,
+ * $1,234.00. "–" when there is none. (The takhmeen screens keep finance.ts's money().)
+ */
+export function dollars(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '–';
+  return DOLLARS.format(value);
 }
 
 /** Cents as the number the server reads, with at most two decimals. */

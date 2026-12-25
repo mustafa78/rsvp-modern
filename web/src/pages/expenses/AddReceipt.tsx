@@ -5,7 +5,7 @@ import { todayIso } from '../../lib/finance';
 import { errMsg } from '../../lib/webinars';
 import {
   ExpenseOptions, LINE_TEXT, LINE_TONE, Line, Part, Receipt, centsText, centsToAmount, emptyPart, fileUrl, isShopper,
-  lineFor, partsTotal, receiptForm, sendForm, shrinkImage, toCents, useExpenseOptions, useMine, useMyRoles, usd,
+  lineFor, partsTotal, receiptForm, sendForm, shrinkImage, toCents, useExpenseOptions, useMine, useMyRoles, dollars,
 } from '../../lib/expenses';
 import { LockIcon, Notice, StatusPill, btn, card, dateText, field, label } from '../admin/finance/ui';
 import PartsEditor, { partsReady } from './PartsEditor';
@@ -13,6 +13,10 @@ import { NotAllowed } from './ReceiptCard';
 
 const ANOTHER = 'another';
 const MAX_FILES = 3;
+
+/** The server's own wording when it refuses an upload. */
+const UPLOAD_REFUSALS = ['at most 3 files', '5 MB', 'file type is not supported', 'Add a photo'];
+const isUploadRefusal = (message: string) => UPLOAD_REFUSALS.some((p) => message.includes(p));
 
 type NewFile = { key: number; file: File; preview: string | null };
 
@@ -169,8 +173,9 @@ function ReceiptForm({ options, receipt }: { options: ExpenseOptions; receipt: R
     },
     onError: (e) => {
       const message = errMsg(e);
-      // A refused file is explained beside the files, everything else under the button.
-      if (/file|photo|pdf|MB/i.test(message)) { setFileError(message); setError(null); }
+      // An upload refusal is explained beside the files when they are on screen; every other
+      // refusal, and an upload refusal while fixing a locked receipt (no files card), goes under the button.
+      if (!fixLocked && isUploadRefusal(message)) { setFileError(message); setError(null); }
       else { setError(message); setFileError(null); }
     },
   });
@@ -246,7 +251,7 @@ function ReceiptForm({ options, receipt }: { options: ExpenseOptions; receipt: R
           </h2>
           <p className="mt-0.5 text-sm text-gray-500">
             {fixLocked
-              ? `The approved parts stay as they are. These parts must add up to ${usd(toCents(partsTarget)! / 100)}.`
+              ? `The approved parts stay as they are. These parts must add up to ${dollars(toCents(partsTarget)! / 100)}.`
               : 'Most receipts are for one thing. Add another part only when one receipt mixes things.'}
           </p>
         </div>
@@ -279,7 +284,7 @@ function LockedSummary({ receipt: r, kept }: { receipt: Receipt; kept: Line[] })
           <div className="truncate font-semibold text-gray-900">{r.storeName}</div>
           <div className="text-sm text-gray-500">{dateText(r.purchasedOn)}</div>
         </div>
-        <div className="text-lg font-semibold tabular-nums text-gray-900">{usd(r.total)}</div>
+        <div className="text-lg font-semibold tabular-nums text-gray-900">{dollars(r.total)}</div>
       </div>
       <p className="mt-2 flex items-center gap-1.5 text-xs text-gray-500">
         <LockIcon className="h-3.5 w-3.5" /> Part of this receipt is approved, so the store, date, total and photos stay as they are.
@@ -289,7 +294,7 @@ function LockedSummary({ receipt: r, kept }: { receipt: Receipt; kept: Line[] })
           <li key={l.id} className="flex items-start justify-between gap-3 py-2 text-sm">
             <div className="min-w-0">
               <div className="font-medium text-gray-900">{lineFor(l)}</div>
-              <div className="text-gray-500">{l.categoryName} · {usd(l.amount)}</div>
+              <div className="text-gray-500">{l.categoryName} · {dollars(l.amount)}</div>
             </div>
             <StatusPill tone={LINE_TONE[l.status]}>{LINE_TEXT[l.status]}</StatusPill>
           </li>

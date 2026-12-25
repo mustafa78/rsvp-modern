@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { ExpenseCategory, ExpenseOptions, Part, emptyPart, fundShort, partsTotal, toCents, useExpenseOptions, usd } from '../../lib/expenses';
+import { ExpenseCategory, ExpenseOptions, Part, emptyPart, fundShort, partsTotal, toCents, useExpenseOptions, dollars } from '../../lib/expenses';
 import { CheckIcon, PlusIcon, SearchIcon, btn, card, field, label } from '../admin/finance/ui';
 import { errMsg } from '../../lib/webinars';
 
@@ -57,13 +57,13 @@ export default function PartsEditor({ options, total, parts, onChange, fundCode 
       {diff !== null && totalCents! > 0 && (
         diff === 0 ? (
           <p className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-sm font-medium text-emerald-800" role="status">
-            <CheckIcon className="h-4 w-4 flex-shrink-0" /> The parts add up to the total, {usd(sum / 100)}.
+            <CheckIcon className="h-4 w-4 flex-shrink-0" /> The parts add up to the total, {dollars(sum / 100)}.
           </p>
         ) : (
           <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-sm font-medium text-amber-900" role="status">
             {diff > 0
-              ? `${usd(diff / 100)} of the ${usd(totalCents! / 100)} is not in a part yet.`
-              : `The parts are ${usd(-diff / 100)} more than the total of ${usd(totalCents! / 100)}.`}
+              ? `${dollars(diff / 100)} of the ${dollars(totalCents! / 100)} is not in a part yet.`
+              : `The parts are ${dollars(-diff / 100)} more than the total of ${dollars(totalCents! / 100)}.`}
           </p>
         )
       )}
