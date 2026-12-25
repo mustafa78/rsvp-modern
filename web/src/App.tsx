@@ -194,6 +194,11 @@ export default function App() {
   const isCalendarActive = location.pathname === '/calendar';
   const isWebinarsActive = location.pathname.startsWith('/webinars');
   const isAdminActive = location.pathname.startsWith('/admin');
+  const isTeamReceiptsActive = location.pathname === '/expenses/team';
+  const isMyExpensesActive = location.pathname.startsWith('/expenses') && !isTeamReceiptsActive;
+  // Receipts: shoppers send their own, the shopping coordinator sees the team's.
+  const seesMyExpenses = user.roles.includes('SHOPPER') || user.roles.includes('SUPER_ADMIN');
+  const seesTeamReceipts = user.roles.includes('SHOPPING_COORDINATOR') || user.roles.includes('SUPER_ADMIN');
 
   // Authenticated layout
   return (
@@ -201,9 +206,9 @@ export default function App() {
       <header className="bg-gradient-to-r from-purple-600 to-blue-600 sticky top-0 z-50 shadow-lg">
         <div className="px-4 lg:px-6 h-16 flex items-center justify-between">
           {/* Left: Logo & Navigation */}
-          <div className="flex items-center gap-8">
+          <div className="flex min-w-0 items-center gap-3 sm:gap-8">
             {/* Logo/Brand */}
-            <div className="flex items-center gap-2">
+            <div className="flex flex-shrink-0 items-center gap-2">
               <div className="w-8 h-8 rounded-lg bg-white/20 flex items-center justify-center">
                 <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
@@ -212,8 +217,8 @@ export default function App() {
               <span className="font-bold text-white hidden sm:block">FMB-RSVP</span>
             </div>
 
-            {/* Navigation */}
-            <nav className="flex items-center gap-1">
+            {/* Navigation: scrolls sideways inside the bar on a narrow phone rather than widening the page */}
+            <nav className="flex min-w-0 items-center gap-1 overflow-x-auto whitespace-nowrap">
               {user.isHof && (
                 <>
                   <Link
@@ -254,6 +259,30 @@ export default function App() {
                   </span>
                 )}
               </Link>
+              {seesMyExpenses && (
+                <Link
+                  to="/expenses"
+                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                    isMyExpensesActive
+                      ? 'bg-white/20 text-white'
+                      : 'text-white/80 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  My expenses
+                </Link>
+              )}
+              {seesTeamReceipts && (
+                <Link
+                  to="/expenses/team"
+                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                    isTeamReceiptsActive
+                      ? 'bg-white/20 text-white'
+                      : 'text-white/80 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  Team receipts
+                </Link>
+              )}
               {hasAdminRole && (
                 <Link
                   to="/admin"
@@ -270,7 +299,7 @@ export default function App() {
           </div>
 
           {/* Right: User Menu */}
-          <div className="flex items-center gap-3">
+          <div className="flex flex-shrink-0 items-center gap-3">
             {/* Notification Bell */}
             <Link
               to="/announcements"
@@ -330,6 +359,31 @@ export default function App() {
 
                   {/* Menu Items */}
                   <div className="py-1">
+                    {/* The header links may be scrolled out of sight on a phone, so receipts are here too. */}
+                    {seesMyExpenses && (
+                      <Link
+                        to="/expenses"
+                        onClick={() => setUserMenuOpen(false)}
+                        className="flex items-center gap-3 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 transition-colors"
+                      >
+                        <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 14h6m-6-4h6M7 3h10a1 1 0 011 1v17l-3-2-3 2-3-2-3 2V4a1 1 0 011-1z" />
+                        </svg>
+                        My expenses
+                      </Link>
+                    )}
+                    {seesTeamReceipts && (
+                      <Link
+                        to="/expenses/team"
+                        onClick={() => setUserMenuOpen(false)}
+                        className="flex items-center gap-3 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 transition-colors"
+                      >
+                        <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+                        </svg>
+                        Team receipts
+                      </Link>
+                    )}
                     <Link
                       to="/profile"
                       onClick={() => setUserMenuOpen(false)}

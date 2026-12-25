@@ -53,6 +53,9 @@ import FmbContributions from './pages/admin/finance/FmbContributions'
 import FmbSummary from './pages/admin/finance/FmbSummary'
 import FmbReminders from './pages/admin/finance/FmbReminders'
 import FmbChecks from './pages/admin/finance/FmbChecks'
+import MyExpenses from './pages/expenses/MyExpenses'
+import AddReceipt from './pages/expenses/AddReceipt'
+import TeamReceipts from './pages/expenses/TeamReceipts'
 import './styles/index.css'
 
 const router = createBrowserRouter([
@@ -71,6 +74,10 @@ const router = createBrowserRouter([
       { path: 'announcements', element: <AnnouncementsPage /> },
       { path: 'profile', element: <ProfilePage /> },
       { path: 'webinars', element: <WebinarsPage /> },
+      { path: 'expenses', element: <MyExpenses /> },
+      { path: 'expenses/new', element: <AddReceipt /> },
+      { path: 'expenses/:id/edit', element: <AddReceipt /> },
+      { path: 'expenses/team', element: <TeamReceipts /> },
       { path: 'j/:token', element: <MagicJoinPage /> },
       {
         path: 'admin',

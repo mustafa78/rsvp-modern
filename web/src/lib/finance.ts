@@ -2,7 +2,19 @@ import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
 
-export type FinanceDepartment = { code: string; name: string; canPledge: boolean; canCollect: boolean; canManage: boolean };
+export type FinanceDepartment = {
+  code: string;
+  name: string;
+  canPledge: boolean;
+  canCollect: boolean;
+  canManage: boolean;
+  /** The fund keeps income (takhmeen and the like). Niyaz does not. */
+  hasIncome: boolean;
+  canSeeIncome: boolean;
+  canReviewExpenses: boolean;
+  canChargeExpenses: boolean;
+  canSetupExpenses: boolean;
+};
 
 export type FinanceYear = {
   id: number;
