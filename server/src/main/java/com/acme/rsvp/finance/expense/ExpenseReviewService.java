@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +19,7 @@ import com.acme.rsvp.finance.FinanceAccess;
 import com.acme.rsvp.finance.FinanceAccess.Capability;
 import com.acme.rsvp.finance.FinanceAuditService;
 import com.acme.rsvp.finance.FinanceDepartment;
+import com.acme.rsvp.finance.FinanceDepartmentRepository;
 import com.acme.rsvp.finance.FinanceYear;
 import com.acme.rsvp.finance.FinanceYearRepository;
 import com.acme.rsvp.finance.expense.ExpenseDtos.ApproveRequest;
@@ -51,9 +53,12 @@ public class ExpenseReviewService {
   private final ExpenseLineRepository lines;
   private final FinanceYearRepository years;
   private final ReceiptService receiptService;
+  private final FinanceDepartmentRepository departments;
 
   public ExpenseReviewService(FinanceAccess access, FinanceAuditService audit, ReceiptRepository receipts,
-      ExpenseLineRepository lines, FinanceYearRepository years, ReceiptService receiptService) {
+      ExpenseLineRepository lines, FinanceYearRepository years, ReceiptService receiptService,
+      FinanceDepartmentRepository departments) {
+    this.departments = departments;
     this.access = access;
     this.audit = audit;
     this.receipts = receipts;
@@ -142,12 +147,17 @@ public class ExpenseReviewService {
 
   /**
    * This fund's waiting lines go back to the shopper with the reason. When the split between funds
-   * is wrong, every other line not yet paid goes back too and no longer counts in a year.
+   * is wrong, every other line not yet paid goes back too and no longer counts in a year; each other
+   * fund whose lines went back gets its own audit row. A receipt paid from the fund has no shopper
+   * to send it to, so, as with reopen, it is refused.
    */
   public ReviewReceiptDto sendBack(Person actor, String dept, Long id, SendBackRequest req) {
     FinanceDepartment d = access.require(actor, dept, Capability.EXPENSE_REVIEW);
     Loaded x = load(d, id);
     Receipt r = x.receipt();
+    if (r.isFundPaid()) {
+      throw new ConflictException("This receipt was paid from the fund, so it cannot be sent back.");
+    }
     List<ExpenseLine> waiting = fundLines(d, x.lines(), Set.of(Status.WAITING));
     if (waiting.isEmpty()) throw new ConflictException(NOTHING_WAITING);
 
@@ -166,7 +176,13 @@ public class ExpenseReviewService {
       l.setUpdatedAt(now);
     }
     lines.saveAll(changed);
-    return finish(d, r, "SEND_BACK", before, actor);
+    ReviewReceiptDto out = finish(d, r, "SEND_BACK", before, actor);
+    Set<Long> otherFunds = changed.stream().map(ExpenseLine::getDepartmentId)
+        .filter(fundId -> !Objects.equals(fundId, d.getId())).collect(Collectors.toSet());
+    for (FinanceDepartment other : departments.findAllById(otherFunds)) {
+      audit.record(other, ENTITY, r.getId(), "SEND_BACK", before, out.receipt(), actor);
+    }
+    return out;
   }
 
   /**

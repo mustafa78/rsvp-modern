@@ -32,6 +32,8 @@ import com.acme.rsvp.finance.FinanceDtos.SaveYearRequest;
 import com.acme.rsvp.finance.FinanceDtos.Totals;
 import com.acme.rsvp.finance.FinanceDtos.YearDto;
 import com.acme.rsvp.finance.FinancePledge.Kind;
+import com.acme.rsvp.finance.expense.ExpenseLine;
+import com.acme.rsvp.finance.expense.ExpenseLineRepository;
 import com.acme.rsvp.model.Person;
 import com.acme.rsvp.repository.PersonRepository;
 
@@ -54,11 +56,13 @@ public class FinanceService {
   private final FinancePaymentRepository payments;
   private final PersonRepository persons;
   private final FinancePostDatedCheckRepository checks;
+  private final ExpenseLineRepository expenseLines;
 
   public FinanceService(FinanceAccess access, FinanceAuditService audit, FinanceYearRepository years,
       FinancePledgeRepository pledges, FinanceAuditLogRepository auditLogs, FinancePaymentRepository payments,
-      PersonRepository persons, FinancePostDatedCheckRepository checks) {
+      PersonRepository persons, FinancePostDatedCheckRepository checks, ExpenseLineRepository expenseLines) {
     this.checks = checks;
+    this.expenseLines = expenseLines;
     this.payments = payments;
     this.access = access;
     this.audit = audit;
@@ -118,6 +122,15 @@ public class FinanceService {
   public YearDto setYearStatus(Person actor, String dept, Long yearId, FinanceYear.Status status) {
     FinanceDepartment d = access.require(actor, dept, Capability.MANAGE);
     FinanceYear y = year(d, yearId);
+    if (status == FinanceYear.Status.CLOSED) {
+      // Locked, so a payout cannot be voided into this year while it closes.
+      years.findByIdInForUpdate(List.of(y.getId()));
+      long unpaid = expenseLines.countByYearIdAndStatus(y.getId(), ExpenseLine.Status.APPROVED);
+      if (unpaid > 0) {
+        throw new ConflictException(unpaid == 1 ? "1 approved expense in this year is not paid yet."
+            : unpaid + " approved expenses in this year are not paid yet.");
+      }
+    }
     YearDto before = toDto(y);
     y.setStatus(status);
     audit.record(d, "YEAR", y.getId(), "UPDATE", before, toDto(y), actor);

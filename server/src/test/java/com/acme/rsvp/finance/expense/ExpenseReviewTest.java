@@ -197,6 +197,12 @@ class ExpenseReviewTest extends PostgresIntegrationTest {
         + "AND entity_id = ? AND action = ?", Integer.class, receiptId, action);
   }
 
+  private int auditRows(long receiptId, String action, String fund) {
+    return jdbc.queryForObject("SELECT count(*) FROM finance_audit_log a JOIN finance_departments d "
+        + "ON d.id = a.department_id WHERE a.entity = 'EXPENSE' AND a.entity_id = ? AND a.action = ? "
+        + "AND d.code = ?", Integer.class, receiptId, action, fund);
+  }
+
   private void sql(String update, Object... args) {
     jdbc.update(update, args);
     entityManager.clear();
@@ -364,6 +370,37 @@ class ExpenseReviewTest extends PostgresIntegrationTest {
     ok(shopperSends(HttpMethod.PUT, "/receipts/" + id, shopper,
         receipt("142.30", fmb(null, "100.00"), niyaz("42.30"))));
     assertThat(statuses(id)).containsExactly("WAITING", "WAITING");
+  }
+
+  @Test
+  void aWrongShareLeavesARecordInTheOtherFund() throws Exception {
+    openYear("NIYAZ");
+    long id = submit(who("SHOPPER"), receipt("142.30", fmb(null, "96.10"), niyaz("46.20")));
+    ok(approve(who("NIYAZ_TREASURER"), "NIYAZ", id, false));
+
+    ok(sendBack(who("FMB_TREASURER"), "FMB", id, "The split looks wrong", true));
+    assertThat(auditRows(id, "SEND_BACK", "FMB")).isEqualTo(1);
+    assertThat(auditRows(id, "SEND_BACK", "NIYAZ")).isEqualTo(1);
+
+    // A plain send-back touches only the acting fund, so only it gets a row.
+    long plain = submit(who("SHOPPER"), receipt("50.00", fmb(null, "30.00"), niyaz("20.00")));
+    ok(sendBack(who("FMB_TREASURER"), "FMB", plain, "Blurry photo", false));
+    assertThat(auditRows(plain, "SEND_BACK", "FMB")).isEqualTo(1);
+    assertThat(auditRows(plain, "SEND_BACK", "NIYAZ")).isZero();
+  }
+
+  @Test
+  void aFundPaidReceiptIsNeverSentBack() throws Exception {
+    long id = submit(who("SHOPPER"), receipt("142.30", fmb(null, "96.10"), niyaz("46.20")));
+    sql("UPDATE finance_receipts SET fund_paid = TRUE WHERE id = ?", id);
+    sql("UPDATE finance_expense_lines SET status = 'SETTLED' WHERE receipt_id = ? AND amount = 46.20", id);
+
+    MockHttpServletResponse refused = sendBack(who("FMB_TREASURER"), "FMB", id, "The split looks wrong", true);
+    assertThat(refused.getStatus()).isEqualTo(409);
+    assertThat(refused.getContentAsString()).contains("This receipt was paid from the fund, so it cannot be sent back.");
+    assertThat(sendBack(who("FMB_TREASURER"), "FMB", id, "Blurry photo", false).getStatus()).isEqualTo(409);
+    assertThat(status(id, "FMB")).isEqualTo("WAITING");
+    assertThat(status(id, "NIYAZ")).isEqualTo("SETTLED");
   }
 
   @Test

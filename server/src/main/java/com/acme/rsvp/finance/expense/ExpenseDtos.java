@@ -79,4 +79,35 @@ public final class ExpenseDtos {
 
   /** `wrongShare`: the split between funds is wrong, so every part not yet paid goes back too. */
   public record SendBackRequest(@NotBlank @Size(max = 300) String reason, boolean wrongShare) {}
+
+  /* ---------------------------------------------------------------- paying, lists and counts */
+
+  /** Everything one person is owed by the fund. `oldest`: the earliest expense date among the lines. */
+  public record PayeeDto(Long personId, String name, BigDecimal total, int receiptCount, LocalDate oldest,
+      List<ExpenseRowDto> lines) {}
+
+  /** One expense line as the fund's lists show it. `paidOn`: the payout's date once PAID. */
+  public record ExpenseRowDto(Long lineId, Long receiptId, String shopperName, String storeName, LocalDate expenseDate,
+      String eventLabel, String categoryName, String description, BigDecimal amount, String status,
+      String yearLabel, LocalDate paidOn, boolean noRepayment, boolean fundPaid) {}
+
+  /** `method`: CHECK, ZELLE or CASH. */
+  public record PayoutRequest(@NotNull Long payeePersonId, @NotEmpty List<Long> lineIds, @NotNull LocalDate paidOn,
+      @NotNull String method, @Size(max = 100) String reference) {}
+
+  public record PayoutDto(Long id, String payeeName, LocalDate paidOn, String method, String reference,
+      BigDecimal amount, boolean voided, String voidReason) {}
+
+  public record VoidRequest(@NotBlank @Size(max = 300) String reason) {}
+
+  /** `toReview`: receipts with a line of this fund waiting. `toPay`: people this fund owes. */
+  public record CountsDto(long toReview, long toPay) {}
+
+  /**
+   * An expense the fund paid directly, recorded by its treasurer. Every part must be in the fund.
+   * `useOpenYear`: as for approval.
+   */
+  public record FundPaidRequest(Long storeId, @Size(max = 100) String storeName, @NotNull LocalDate purchasedOn,
+      @NotNull BigDecimal total, @Size(max = 500) String note, boolean useOpenYear,
+      @NotEmpty List<@Valid PartRequest> parts) {}
 }

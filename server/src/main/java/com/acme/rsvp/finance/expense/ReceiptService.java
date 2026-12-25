@@ -38,6 +38,7 @@ import com.acme.rsvp.finance.expense.ExpenseDtos.CategoryDto;
 import com.acme.rsvp.finance.expense.ExpenseDtos.EventOption;
 import com.acme.rsvp.finance.expense.ExpenseDtos.FileDto;
 import com.acme.rsvp.finance.expense.ExpenseDtos.FundOption;
+import com.acme.rsvp.finance.expense.ExpenseDtos.FundPaidRequest;
 import com.acme.rsvp.finance.expense.ExpenseDtos.LineDto;
 import com.acme.rsvp.finance.expense.ExpenseDtos.MineDto;
 import com.acme.rsvp.finance.expense.ExpenseDtos.OptionsDto;
@@ -350,6 +351,31 @@ public class ReceiptService {
     auditEach(funds(before), r.getId(), "WITHDRAW", before, null, actor);
   }
 
+  /**
+   * Saves the receipt of an expense the fund paid directly, recorded by its treasurer, with its
+   * files (none is fine). The caller has checked the parts; they must add up to the total. The
+   * caller adds the lines.
+   */
+  Receipt saveFundPaid(Person actor, FundPaidRequest req, List<Part> parts, List<MultipartFile> uploads) {
+    Header h = header(req.storeId(), req.storeName(), req.purchasedOn(), req.total());
+    requireAddsUp(parts, h.total());
+    List<MultipartFile> newFiles = present(uploads);
+    if (newFiles.size() > MAX_FILES) throw new IllegalArgumentException("A receipt can have at most 3 files.");
+
+    List<ReceiptFile> saved = saveFiles(newFiles);
+    Receipt r = new Receipt();
+    r.setSubmittedBy(actor.getId());
+    r.setStoreId(h.storeId());
+    r.setStoreName(h.storeName());
+    r.setPurchasedOn(h.purchasedOn());
+    r.setTotal(h.total());
+    r.setNote(blankToNull(req.note()));
+    r.setFundPaid(true);
+    receipts.save(r);
+    attach(r, saved);
+    return r;
+  }
+
   /* ---------------------------------------------------------------- shapes */
 
   @Transactional(readOnly = true)
@@ -430,20 +456,24 @@ public class ReceiptService {
   }
 
   private Header header(SaveReceiptRequest req) {
-    BigDecimal total = money(req.total());
+    return header(req.storeId(), req.storeName(), req.purchasedOn(), req.total());
+  }
+
+  private Header header(Long storeId, String storeName, LocalDate purchasedOn, BigDecimal rawTotal) {
+    BigDecimal total = money(rawTotal);
     if (total.signum() <= 0) throw new IllegalArgumentException("The total must be more than zero.");
     // A day's grace, because the server's clock may be a few hours ahead of the shopper's.
-    if (req.purchasedOn().isAfter(LocalDate.now().plusDays(1))) {
+    if (purchasedOn.isAfter(LocalDate.now().plusDays(1))) {
       throw new IllegalArgumentException("The purchase date cannot be in the future.");
     }
-    if (req.storeId() != null) {
-      IngredientStore s = stores.findById(req.storeId())
+    if (storeId != null) {
+      IngredientStore s = stores.findById(storeId)
           .orElseThrow(() -> new IllegalArgumentException("Choose a store from the list."));
-      return new Header(s.getId(), s.getName(), req.purchasedOn(), total);
+      return new Header(s.getId(), s.getName(), purchasedOn, total);
     }
-    String typed = blankToNull(req.storeName());
+    String typed = blankToNull(storeName);
     if (typed == null) throw new IllegalArgumentException("Choose a store or type its name.");
-    return new Header(null, typed, req.purchasedOn(), total);
+    return new Header(null, typed, purchasedOn, total);
   }
 
   List<Part> parts(List<PartRequest> requests, LocalDate purchasedOn) {
@@ -510,7 +540,9 @@ public class ReceiptService {
     r.setNoRepayment(req.noRepayment());
   }
 
-  void addLines(Receipt r, Long payeeId, List<Part> parts) {
+  /** Saves one WAITING line per part, in the parts' order, and returns them. */
+  List<ExpenseLine> addLines(Receipt r, Long payeeId, List<Part> parts) {
+    List<ExpenseLine> out = new ArrayList<>();
     for (Part p : parts) {
       ExpenseLine l = new ExpenseLine();
       l.setDepartmentId(p.fund().getId());
@@ -523,8 +555,9 @@ public class ReceiptService {
       l.setStatus(Status.WAITING);
       l.setPayeePersonId(payeeId);
       l.setExpenseDate(p.expenseDate());
-      lines.save(l);
+      out.add(lines.save(l));
     }
+    return out;
   }
 
   private void attach(Receipt r, List<ReceiptFile> saved) {
@@ -603,7 +636,7 @@ public class ReceiptService {
     return e instanceof ThaaliEvent ? "FMB" : "NIYAZ";
   }
 
-  private static String eventLabel(Event e) {
+  static String eventLabel(Event e) {
     return (e instanceof ThaaliEvent ? "Thaali" : "Niyaz") + " · " + LABEL_DATE.format(e.getEventDate());
   }
 

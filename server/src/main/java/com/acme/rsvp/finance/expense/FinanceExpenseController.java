@@ -11,14 +11,25 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import com.acme.rsvp.finance.expense.ExpenseDtos.ApproveRequest;
 import com.acme.rsvp.finance.expense.ExpenseDtos.CategoryDto;
+import com.acme.rsvp.finance.expense.ExpenseDtos.CountsDto;
+import com.acme.rsvp.finance.expense.ExpenseDtos.ExpenseRowDto;
+import com.acme.rsvp.finance.expense.ExpenseDtos.FundPaidRequest;
+import com.acme.rsvp.finance.expense.ExpenseDtos.PayeeDto;
+import com.acme.rsvp.finance.expense.ExpenseDtos.PayoutDto;
+import com.acme.rsvp.finance.expense.ExpenseDtos.PayoutRequest;
+import com.acme.rsvp.finance.expense.ExpenseDtos.ReceiptDto;
 import com.acme.rsvp.finance.expense.ExpenseDtos.ResplitRequest;
 import com.acme.rsvp.finance.expense.ExpenseDtos.ReviewReceiptDto;
 import com.acme.rsvp.finance.expense.ExpenseDtos.SaveCategoryRequest;
 import com.acme.rsvp.finance.expense.ExpenseDtos.SendBackRequest;
+import com.acme.rsvp.finance.expense.ExpenseDtos.VoidRequest;
 import com.acme.rsvp.model.Person;
 
 import jakarta.validation.Valid;
@@ -30,10 +41,13 @@ public class FinanceExpenseController {
 
   private final ExpenseCategoryService categories;
   private final ExpenseReviewService review;
+  private final PayoutService payouts;
 
-  public FinanceExpenseController(ExpenseCategoryService categories, ExpenseReviewService review) {
+  public FinanceExpenseController(ExpenseCategoryService categories, ExpenseReviewService review,
+      PayoutService payouts) {
     this.categories = categories;
     this.review = review;
+    this.payouts = payouts;
   }
 
   @GetMapping("/{dept}/expense-categories")
@@ -96,5 +110,54 @@ public class FinanceExpenseController {
   public ReviewReceiptDto reopen(@AuthenticationPrincipal Person actor, @PathVariable String dept,
       @PathVariable Long id) {
     return review.reopen(actor, dept, id);
+  }
+
+  /* ---------------------------------------------------------------- paying, lists and counts */
+
+  @GetMapping("/{dept}/expenses")
+  public List<ExpenseRowDto> expenses(@AuthenticationPrincipal Person actor, @PathVariable String dept,
+      @RequestParam(required = false) Long yearId, @RequestParam(required = false) String status,
+      @RequestParam(required = false) Long categoryId, @RequestParam(required = false) String q) {
+    return payouts.list(actor, dept, yearId, status, categoryId, q);
+  }
+
+  @GetMapping("/{dept}/expenses/counts")
+  public CountsDto counts(@AuthenticationPrincipal Person actor, @PathVariable String dept) {
+    return payouts.counts(actor, dept);
+  }
+
+  @GetMapping("/{dept}/expenses/to-pay")
+  public List<PayeeDto> toPay(@AuthenticationPrincipal Person actor, @PathVariable String dept) {
+    return payouts.toPay(actor, dept);
+  }
+
+  @GetMapping("/{dept}/expenses/payouts")
+  public List<PayoutDto> payouts(@AuthenticationPrincipal Person actor, @PathVariable String dept,
+      @RequestParam(required = false) Long yearId) {
+    return payouts.payouts(actor, dept, yearId);
+  }
+
+  @PostMapping("/{dept}/expenses/payouts")
+  public PayoutDto pay(@AuthenticationPrincipal Person actor, @PathVariable String dept,
+      @Valid @RequestBody PayoutRequest req) {
+    return payouts.pay(actor, dept, req);
+  }
+
+  @PostMapping("/{dept}/expenses/payouts/{id}/void")
+  public PayoutDto voidPayout(@AuthenticationPrincipal Person actor, @PathVariable String dept,
+      @PathVariable Long id, @Valid @RequestBody VoidRequest req) {
+    return payouts.voidPayout(actor, dept, id, req);
+  }
+
+  /**
+   * An expense paid directly from the fund. Same multipart shape as a shopper's receipt; the parts
+   * are optional so that the service refuses someone who may not record one before their upload is
+   * looked at.
+   */
+  @PostMapping("/{dept}/expenses/fund-paid")
+  public ReceiptDto fundPaid(@AuthenticationPrincipal Person actor, @PathVariable String dept,
+      @Valid @RequestPart(value = "data", required = false) FundPaidRequest data,
+      @RequestPart(value = "files", required = false) List<MultipartFile> files) {
+    return payouts.fundPaid(actor, dept, data, files);
   }
 }
