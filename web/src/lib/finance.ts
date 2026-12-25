@@ -217,7 +217,41 @@ export type FamiliesResponse = {
   families: FamilyRow[];
 };
 
-export const FINANCE_ROLES = ['FMB_TAKHMEEN', 'FMB_TREASURER'];
+/** Every role that opens a finance screen of its own. The Super Admin opens them all as well. */
+export const FINANCE_ROLES = ['FMB_TAKHMEEN', 'FMB_TREASURER', 'FMB_SECRETARY', 'NIYAZ_TREASURER', 'NIYAZ_SECRETARY'];
+
+/** Roles that see FMB income (takhmeen). Janab and the FMB treasurer. */
+const FMB_INCOME_ROLES = ['FMB_TAKHMEEN', 'FMB_TREASURER'];
+
+/**
+ * Where a person who holds only finance roles starts: FMB income when they can see it, then FMB
+ * expenses, then Niyaz expenses.
+ */
+export function financeHome(roles: string[]): string {
+  if (roles.some((r) => FMB_INCOME_ROLES.includes(r))) return '/admin/finance/fmb';
+  if (roles.includes('FMB_SECRETARY')) return '/admin/finance/fmb/expenses';
+  return '/admin/finance/niyaz/expenses';
+}
+
+/** True when every role but USER is a finance role, so there is nothing else in the admin area. */
+export function isFinanceOnly(roles: string[]): boolean {
+  return roles.some((r) => FINANCE_ROLES.includes(r)) && roles.every((r) => r === 'USER' || FINANCE_ROLES.includes(r));
+}
+
+export type FundCode = 'FMB' | 'NIYAZ';
+
+/** A fund's expenses waiting: receipts to review and people to pay. */
+export function useExpenseCounts(code: string, enabled = true) {
+  const { data } = useQuery<{ toReview: number; toPay: number }>({
+    queryKey: ['finance-expense-counts', code],
+    queryFn: async () => (await api.get(`/finance/${code}/expenses/counts`)).data,
+    enabled,
+    retry: false,
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+  });
+  return data ?? null;
+}
 
 export function money(value: number | null | undefined): string {
   if (value === null || value === undefined) return '–';
@@ -244,7 +278,10 @@ export function ruleText(year: FinanceYear): string {
 }
 
 /** The FMB department as this user may use it, its years, and the year picked in the address bar. */
-export function useFmb() {
+export const useFmb = () => useFund('FMB');
+
+/** A fund as this user may use it, its years, and the year picked in the address bar. */
+export function useFund(code: FundCode) {
   const [params, setParams] = useSearchParams();
   const departments = useQuery<FinanceDepartment[]>({
     queryKey: ['finance-departments'],
@@ -252,8 +289,8 @@ export function useFmb() {
     retry: false,
   });
   const years = useQuery<FinanceYear[]>({
-    queryKey: ['finance-years', 'FMB'],
-    queryFn: async () => (await api.get('/finance/FMB/years')).data,
+    queryKey: ['finance-years', code],
+    queryFn: async () => (await api.get(`/finance/${code}/years`)).data,
     retry: false,
   });
   const wanted = Number(params.get('year'));
@@ -268,7 +305,8 @@ export function useFmb() {
     setParams(next, { replace: true });
   };
   return {
-    department: departments.data?.find((d) => d.code === 'FMB') ?? null,
+    code,
+    department: departments.data?.find((d) => d.code === code) ?? null,
     years: years.data ?? [],
     year,
     setYear,

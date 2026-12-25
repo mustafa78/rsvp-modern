@@ -3,6 +3,7 @@ import { useEffect, useState, useRef } from 'react';
 import { Link, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api/client';
+import { FINANCE_ROLES } from './lib/finance';
 
 type UnreadCountResponse = {
   count: number;
@@ -59,7 +60,7 @@ export default function App() {
 
   // Check if user has any admin role
   const hasAdminRole = user?.roles?.some(role =>
-    ['SUPER_ADMIN', 'FMB_TAKHMEEN', 'FMB_TREASURER', 'ADMIN', 'NIYAZ_COORDINATOR', 'THAALI_COORDINATOR', 'MENU_COORDINATOR', 'SHOPPING_COORDINATOR', 'DANA_COORDINATOR', 'WEBINAR_COORDINATOR'].includes(role)
+    ['SUPER_ADMIN', ...FINANCE_ROLES, 'ADMIN', 'NIYAZ_COORDINATOR', 'THAALI_COORDINATOR', 'MENU_COORDINATOR', 'SHOPPING_COORDINATOR', 'DANA_COORDINATOR', 'WEBINAR_COORDINATOR'].includes(role)
   );
 
   // User dropdown state - must be declared before any conditional returns (Rules of Hooks)

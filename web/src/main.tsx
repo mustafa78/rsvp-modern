@@ -1,6 +1,6 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import { createBrowserRouter, RouterProvider } from 'react-router-dom'
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import App from './App'
 import EventsPage from './pages/EventsPage'
@@ -53,6 +53,8 @@ import FmbContributions from './pages/admin/finance/FmbContributions'
 import FmbSummary from './pages/admin/finance/FmbSummary'
 import FmbReminders from './pages/admin/finance/FmbReminders'
 import FmbChecks from './pages/admin/finance/FmbChecks'
+import ExpenseReview from './pages/admin/finance/expenses/ExpenseReview'
+import { ExpenseAll, ExpenseCategories, ExpenseToPay } from './pages/admin/finance/expenses/ExpenseShell'
 import MyExpenses from './pages/expenses/MyExpenses'
 import AddReceipt from './pages/expenses/AddReceipt'
 import TeamReceipts from './pages/expenses/TeamReceipts'
@@ -119,6 +121,12 @@ const router = createBrowserRouter([
           { path: 'finance/fmb/summary', element: <FmbSummary /> },
           { path: 'finance/fmb/reminders', element: <FmbReminders /> },
           { path: 'finance/fmb/checks', element: <FmbChecks /> },
+          { path: 'finance/niyaz', element: <Navigate to="/admin/finance/niyaz/expenses" replace /> },
+          { path: 'finance/niyaz/years', element: <FmbYears code="NIYAZ" /> },
+          { path: 'finance/:fund/expenses', element: <ExpenseReview /> },
+          { path: 'finance/:fund/expenses/pay', element: <ExpenseToPay /> },
+          { path: 'finance/:fund/expenses/all', element: <ExpenseAll /> },
+          { path: 'finance/:fund/expenses/categories', element: <ExpenseCategories /> },
         ],
       },
       { path: 'login', element: <Login /> },
