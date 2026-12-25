@@ -60,6 +60,9 @@ function PayBody({ fund }: { fund: Fund }) {
   const list = payees.data ?? [];
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  // A payment the server refused. Kept here, not in the person's card, so it stays on screen
+  // after the refetch even when that person is no longer owed anything; cleared on the next action.
+  const [refused, setRefused] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const detailRef = useRef<HTMLDivElement>(null);
   const selected = list.find((p) => p.personId === selectedId) ?? list[0] ?? null;
@@ -68,6 +71,7 @@ function PayBody({ fund }: { fund: Fund }) {
   const pick = (id: number) => {
     setSelectedId(id);
     setDone(null);
+    setRefused(null);
     if (window.matchMedia('(max-width: 1023px)').matches) {
       requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     }
@@ -75,6 +79,7 @@ function PayBody({ fund }: { fund: Fund }) {
 
   const changed = (message: string) => {
     setDone(message);
+    setRefused(null);
     invalidateExpenses(qc, code);
   };
 
@@ -84,6 +89,7 @@ function PayBody({ fund }: { fund: Fund }) {
   return (
     <div className="space-y-6">
       {done && <Notice tone="success">{done}</Notice>}
+      {refused && <Notice tone="error">{refused}</Notice>}
 
       {list.length === 0 ? (
         <div className={`${card} px-6 py-14 text-center`}>
@@ -128,7 +134,9 @@ function PayBody({ fund }: { fund: Fund }) {
           <div ref={detailRef} className="min-w-0 scroll-mt-28">
             {selected && (
               <PayCard key={selected.personId} payee={selected} code={code} canReview={canReview}
-                onPaid={(message) => changed(message)} />
+                onPaid={(message) => changed(message)}
+                onRefused={(message) => { setDone(null); setRefused(message); invalidateExpenses(qc, code); }}
+                onAct={() => setRefused(null)} />
             )}
           </div>
         </div>
@@ -141,7 +149,7 @@ function PayBody({ fund }: { fund: Fund }) {
             {fund.year && <p className="text-sm text-gray-500">Paid within {fund.year.label}.</p>}
           </div>
           {canReview && !adding && (
-            <button type="button" className={`${btn.secondary} min-h-[44px]`} onClick={() => { setAdding(true); setDone(null); }}>
+            <button type="button" className={`${btn.secondary} min-h-[44px]`} onClick={() => { setAdding(true); setDone(null); setRefused(null); }}>
               <PlusIcon /> Add an expense paid from the fund
             </button>
           )}
@@ -157,7 +165,8 @@ function PayBody({ fund }: { fund: Fund }) {
             ? <div className="h-24 animate-pulse bg-gray-100" aria-busy="true" aria-label="Loading" />
             : payouts.error
               ? <div className="p-4"><Notice tone="error">{errMsg(payouts.error)}</Notice></div>
-              : <PayoutTable payouts={payouts.data ?? []} code={code} canVoid={canReview} onVoided={changed} />}
+              : <PayoutTable payouts={payouts.data ?? []} code={code} canVoid={canReview} onVoided={changed}
+                  onRefused={() => invalidateExpenses(qc, code)} />}
         </div>
       </section>
     </div>
@@ -165,8 +174,12 @@ function PayBody({ fund }: { fund: Fund }) {
 }
 
 /** One person's approved lines, each with a tick box, and the form that records the payment. */
-function PayCard({ payee, code, canReview, onPaid }: {
+function PayCard({ payee, code, canReview, onPaid, onRefused, onAct }: {
   payee: Payee; code: FundCode; canReview: boolean; onPaid: (message: string) => void;
+  /** The server said no: show its words outside the dialog and refetch, so the lines on screen are current. */
+  onRefused: (message: string) => void;
+  /** The treasurer is trying again: the last refusal can go. */
+  onAct: () => void;
 }) {
   const name = payee.name ?? 'Unknown person';
   const [ticked, setTicked] = useState<Set<number>>(() => new Set(payee.lines.map((l) => l.lineId)));
@@ -175,7 +188,6 @@ function PayCard({ payee, code, canReview, onPaid }: {
   const [reference, setReference] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   // A refresh may drop lines (paid elsewhere): only lines still listed count.
   useEffect(() => {
@@ -195,7 +207,6 @@ function PayCard({ payee, code, canReview, onPaid }: {
 
   const record = async () => {
     setBusy(true);
-    setError(null);
     try {
       await api.post(`/finance/${code}/expenses/payouts`, {
         payeePersonId: payee.personId, lineIds: chosen.map((l) => l.lineId), paidOn, method,
@@ -204,7 +215,8 @@ function PayCard({ payee, code, canReview, onPaid }: {
       setConfirming(false);
       onPaid(`Recorded a payment of ${dollars(payCents / 100)} to ${name}.`);
     } catch (e) {
-      setError(errMsg(e));
+      setConfirming(false);
+      onRefused(errMsg(e));
     } finally {
       setBusy(false);
     }
@@ -297,11 +309,10 @@ function PayCard({ payee, code, canReview, onPaid }: {
               <input id="pay-ref" className={`${field} mt-1`} maxLength={100} value={reference} onChange={(e) => setReference(e.target.value)} />
             </div>
           </div>
-          {error && !confirming && <div className="px-5 pb-4 sm:px-6"><Notice tone="error">{error}</Notice></div>}
           <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 bg-gray-50/70 px-5 py-4 sm:px-6">
             <span className="text-sm text-gray-500">{firstName(name)} will see these as paid, with the date.</span>
             <button type="button" className={`${btn.primary} min-h-[44px]`} disabled={!ready || busy}
-              onClick={() => { setError(null); setConfirming(true); }}>
+              onClick={() => { onAct(); setConfirming(true); }}>
               Record payment of {dollars(payCents / 100)}
             </button>
           </footer>
@@ -314,7 +325,7 @@ function PayCard({ payee, code, canReview, onPaid }: {
 
       {confirming && (
         <ConfirmDialog title={`Record a payment of ${dollars(payCents / 100)}?`} confirmText="Record payment"
-          busy={busy} error={error} onConfirm={record} onCancel={() => { setConfirming(false); setError(null); }}>
+          busy={busy} onConfirm={record} onCancel={() => setConfirming(false)}>
           {name}, by {METHOD_TEXT[method]} on {dateText(paidOn)}{reference.trim() ? ` (${reference.trim()})` : ''}, for{' '}
           {chosen.length} {chosen.length === 1 ? 'line' : 'lines'}. They will see these as paid.
         </ConfirmDialog>
@@ -324,8 +335,10 @@ function PayCard({ payee, code, canReview, onPaid }: {
 }
 
 /** Payments made, newest first. A voided one stays, struck through, with its reason. */
-function PayoutTable({ payouts, code, canVoid, onVoided }: {
+function PayoutTable({ payouts, code, canVoid, onVoided, onRefused }: {
   payouts: Payout[]; code: FundCode; canVoid: boolean; onVoided: (message: string) => void;
+  /** A void was refused: refetch, so the list shows whether it was voided or changed meanwhile. */
+  onRefused: () => void;
 }) {
   const [voiding, setVoiding] = useState<number | null>(null);
   const [reason, setReason] = useState('');
@@ -344,7 +357,9 @@ function PayoutTable({ payouts, code, canVoid, onVoided }: {
       setReason('');
       onVoided(`Voided the payment of ${dollars(p.amount)} to ${p.payeeName ?? 'this person'}. Its expenses are owed again.`);
     } catch (e) {
+      // The message stays beside the form until the treasurer acts again; the refetch keeps the form open.
       setError(errMsg(e));
+      onRefused();
     } finally {
       setBusy(false);
     }
