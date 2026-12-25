@@ -4,6 +4,7 @@ import { api } from '../../../../api/client';
 import { FundCode, useFund } from '../../../../lib/finance';
 import {
   ExpenseCategory, LINE_TEXT, LINE_TONE, Line, Receipt, centsText, centsToAmount, dollars, fileUrl, fundShort, lineFor, toCents,
+  useFundOptions,
 } from '../../../../lib/expenses';
 import { errMsg } from '../../../../lib/webinars';
 import { Avatar, CheckIcon, MinusIcon, Notice, PlusIcon, StatusPill, btn, card, dateText, field, label } from '../ui';
@@ -16,6 +17,7 @@ type ReviewItem = { receipt: Receipt; fundShare: number; hasOtherFunds: boolean 
 type EditPart = { key: number; eventId: number | null; categoryId: number | null; description: string; amount: string };
 
 const GENERAL = 'general';
+const OLDER = 'older';
 const cents = (n: number) => Math.round(n * 100);
 
 const isYearRefusal = (message: string) => message.startsWith('No open ') && message.includes(' year covers ');
@@ -180,13 +182,22 @@ function ReviewDetail({ item, code, canReview, canSetup, categories, refetchCate
   const [sendingBack, setSendingBack] = useState(false);
   const edited = !same(parts, baseline);
 
-  // The events this receipt's parts for this fund are already for. A treasurer may move a part
-  // between these or to the fund in general; there is no list of other events on this screen yet.
+  // "For" offers this fund's recent events (a year of them after "An older event…"), and keeps any
+  // event a part already names even when it is outside that list, so the row reads true.
+  const [older, setOlder] = useState(false);
+  const recent = useFundOptions(code, false, canReview);
+  const olderQ = useFundOptions(code, true, canReview && older);
+  const listed = (older && olderQ.data ? olderQ.data : recent.data)?.events;
   const events = useMemo(() => {
-    const seen = new Map<number, string>();
-    mine.forEach((l) => { if (l.eventId !== null && !seen.has(l.eventId)) seen.set(l.eventId, (l.eventLabel ?? `Event ${l.eventId}`) + (l.eventCancelled ? ' (cancelled)' : '')); });
-    return [...seen.entries()].map(([id, text]) => ({ id, text }));
-  }, [r]); // eslint-disable-line react-hooks/exhaustive-deps
+    const out = (listed ?? []).map((e) => ({ id: e.id, text: e.label + (e.cancelled ? ' (cancelled)' : '') }));
+    mine.forEach((l) => {
+      if (l.eventId !== null && !out.some((e) => e.id === l.eventId)) {
+        out.push({ id: l.eventId, text: (l.eventLabel ?? `Event ${l.eventId}`) + (l.eventCancelled ? ' (cancelled)' : '') });
+      }
+    });
+    return out;
+  }, [listed, r]); // eslint-disable-line react-hooks/exhaustive-deps
+  const eventsError = older && olderQ.error ? errMsg(olderQ.error) : recent.error ? errMsg(recent.error) : null;
 
   // Categories a part may use: active, never Catering or Cleaning ("Other" is allowed). A part's
   // own category stays on offer even if it has since been retired, so the row reads true.
@@ -302,6 +313,7 @@ function ReviewDetail({ item, code, canReview, canSetup, categories, refetchCate
           <div className="space-y-3">
             {canReview ? parts.map((p, n) => (
               <PartRow key={p.key} part={p} index={n} code={code} events={events} categories={optionsFor(p)} otherIds={otherIds}
+                loadingOlder={older && olderQ.isLoading} onOlder={() => setOlder(true)}
                 canRemove={parts.length > 1} canMakeCategory={canSetup && !busy && ready}
                 onChange={(patch) => set(p.key, patch)} onRemove={() => removePart(p.key)} onMakeCategory={() => makeCategory(p)} />
             )) : waiting.map((l) => <ReadOnlyLine key={l.id} line={l} />)}
@@ -337,6 +349,7 @@ function ReviewDetail({ item, code, canReview, canSetup, categories, refetchCate
                   </p>
             )}
             {canReview && problems.map((m) => <p key={m} className="text-sm text-amber-700">{m}</p>)}
+            {canReview && eventsError && <p className="text-sm text-red-700" role="alert">{eventsError}</p>}
 
             {r.note && (
               <div className="rounded-xl bg-gray-100 px-3 py-2 text-sm text-gray-700">
@@ -405,9 +418,9 @@ function ReadOnlyLine({ line: l }: { line: Line }) {
   );
 }
 
-function PartRow({ part: p, index, code, events, categories, otherIds, canRemove, canMakeCategory, onChange, onRemove, onMakeCategory }: {
+function PartRow({ part: p, index, code, events, categories, otherIds, loadingOlder, onOlder, canRemove, canMakeCategory, onChange, onRemove, onMakeCategory }: {
   part: EditPart; index: number; code: FundCode; events: { id: number; text: string }[]; categories: ExpenseCategory[];
-  otherIds: Set<number>; canRemove: boolean; canMakeCategory: boolean;
+  otherIds: Set<number>; loadingOlder: boolean; onOlder: () => void; canRemove: boolean; canMakeCategory: boolean;
   onChange: (patch: Partial<EditPart>) => void; onRemove: () => void; onMakeCategory: () => void;
 }) {
   const id = useId();
@@ -420,9 +433,14 @@ function PartRow({ part: p, index, code, events, categories, otherIds, canRemove
         <div className="col-span-2 min-w-0">
           <label className={label} htmlFor={`${id}-for`}>For</label>
           <select id={`${id}-for`} className={`${field} mt-1`} value={p.eventId === null ? GENERAL : `e:${p.eventId}`}
-            onChange={(e) => onChange({ eventId: e.target.value === GENERAL ? null : Number(e.target.value.slice(2)) })}>
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === OLDER) onOlder();
+              else onChange({ eventId: v === GENERAL ? null : Number(v.slice(2)) });
+            }}>
             {events.map((ev) => <option key={ev.id} value={`e:${ev.id}`}>{ev.text}</option>)}
             <option value={GENERAL}>{short}, general (no event)</option>
+            <option value={OLDER}>{loadingOlder ? 'Loading older events…' : 'An older event…'}</option>
           </select>
         </div>
         <div className="min-w-0">

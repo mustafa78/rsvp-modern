@@ -283,6 +283,7 @@ class EndpointAccessTest extends PostgresIntegrationTest {
     post("/api/finance/999999/expenses/fund-paid", FINANCE);
     get("/api/finance/999999/expenses", FINANCE);
     get("/api/finance/999999/expenses/counts", FINANCE);
+    get("/api/finance/999999/expenses/options", FINANCE);
 
     // ---- Expenses. The URL rule admits shoppers, the shopping lead and the Super Admin; each row
     //      lists who gets through the service. 999999 is no receipt or file, so those get "not found".

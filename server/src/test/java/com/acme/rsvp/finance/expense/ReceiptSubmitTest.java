@@ -304,6 +304,62 @@ class ReceiptSubmitTest extends PostgresIntegrationTest {
     assertThat(older.get("events").findValuesAsText("id")).contains(String.valueOf(old.getId()));
   }
 
+  /* ---------------------------------------------------------------- the fund's own options */
+
+  private MockHttpServletResponse fundOptions(Person actor, String fund, String query) throws Exception {
+    return mvc.perform(request(HttpMethod.GET, "/api/finance/" + fund + "/expenses/options" + query)
+        .cookie(data.session(actor))).andReturn().getResponse();
+  }
+
+  private static List<Long> ids(JsonNode list) {
+    List<Long> out = new ArrayList<>();
+    list.forEach(n -> out.add(n.get("id").asLong()));
+    return out;
+  }
+
+  @Test
+  void anFmbTreasurerGetsThaalisAndFmbCategoriesOnly() throws Exception {
+    LocalDate today = LocalDate.now();
+    ThaaliEvent recent = thaali(today.minusDays(10), EventStatus.PUBLISHED);
+    ThaaliEvent old = thaali(today.minusDays(40), EventStatus.PUBLISHED);
+    ThaaliEvent draft = thaali(today.minusDays(2), EventStatus.DRAFT);
+    NiyazEvent niyaz = niyaz(today.minusDays(3), EventStatus.PUBLISHED);
+
+    JsonNode options = ok(fundOptions(who("FMB_TREASURER"), "FMB", ""));
+    assertThat(ids(options.get("events"))).contains(recent.getId())
+        .doesNotContain(old.getId(), draft.getId(), niyaz.getId());
+    options.get("events").forEach(e -> assertThat(e.get("fundCode").asText()).isEqualTo("FMB"));
+    assertThat(ids(options.get("categories"))).contains(category("FMB", "Groceries"), system("FMB", "OTHER"))
+        .doesNotContain(category("NIYAZ", "Kitchen supplies"), system("NIYAZ", "OTHER"),
+            system("FMB", "CATERING"), system("FMB", "CLEANING"));
+    assertThat(options.get("stores")).isNotNull();
+
+    JsonNode older = ok(fundOptions(who("FMB_TREASURER"), "FMB", "?older=true"));
+    assertThat(ids(older.get("events"))).contains(old.getId()).doesNotContain(niyaz.getId());
+  }
+
+  @Test
+  void aNiyazTreasurerGetsNiyazEventsOnly_andIsRefusedOnFmb() throws Exception {
+    LocalDate today = LocalDate.now();
+    ThaaliEvent thaali = thaali(today.minusDays(4), EventStatus.PUBLISHED);
+    NiyazEvent niyaz = niyaz(today.plusDays(5), EventStatus.PUBLISHED);
+    Person treasurer = who("NIYAZ_TREASURER");
+
+    JsonNode options = ok(fundOptions(treasurer, "NIYAZ", ""));
+    assertThat(ids(options.get("events"))).contains(niyaz.getId()).doesNotContain(thaali.getId());
+    assertThat(ids(options.get("categories"))).contains(category("NIYAZ", "Kitchen supplies"))
+        .doesNotContain(category("FMB", "Groceries"));
+
+    assertThat(fundOptions(treasurer, "FMB", "").getStatus()).isEqualTo(403);
+  }
+
+  @Test
+  void anFmbSecretaryMayReadTheFundOptions() throws Exception {
+    ThaaliEvent t = thaali(LocalDate.now().minusDays(1), EventStatus.PUBLISHED);
+    JsonNode options = ok(fundOptions(who("FMB_SECRETARY"), "FMB", ""));
+    assertThat(ids(options.get("events"))).contains(t.getId());
+  }
+
   @Test
   void onlyShoppersSubmit_andAdminsAreRefused() throws Exception {
     String body = receipt("5.00", part("FMB", null, category("FMB", "Groceries"), null, "5.00"));

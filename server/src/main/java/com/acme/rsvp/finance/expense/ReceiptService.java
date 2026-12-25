@@ -38,6 +38,7 @@ import com.acme.rsvp.finance.expense.ExpenseDtos.CategoryDto;
 import com.acme.rsvp.finance.expense.ExpenseDtos.EventOption;
 import com.acme.rsvp.finance.expense.ExpenseDtos.FileDto;
 import com.acme.rsvp.finance.expense.ExpenseDtos.FundOption;
+import com.acme.rsvp.finance.expense.ExpenseDtos.FundOptionsDto;
 import com.acme.rsvp.finance.expense.ExpenseDtos.FundPaidRequest;
 import com.acme.rsvp.finance.expense.ExpenseDtos.LineDto;
 import com.acme.rsvp.finance.expense.ExpenseDtos.MineDto;
@@ -134,25 +135,49 @@ public class ReceiptService {
   @Transactional(readOnly = true)
   public OptionsDto options(Person actor, boolean older) {
     requireShopper(actor);
-    List<StoreOption> storeOptions = stores.findAllByActiveTrueOrderByDisplayOrderAscNameAsc().stream()
-        .map(s -> new StoreOption(s.getId(), s.getName()))
-        .toList();
-
     List<FundOption> funds = new ArrayList<>();
     for (FinanceDepartment d : departments.findByActiveTrueOrderByNameAsc()) {
-      Map<Long, Long> uses = lines.countUsesByCategory(d.getId()).stream()
-          .collect(Collectors.toMap(ExpenseLineRepository.CategoryUse::getCategoryId,
-              ExpenseLineRepository.CategoryUse::getUses));
-      List<CategoryDto> offered = categoryRepo.findByDepartmentIdOrderByNameAsc(d.getId()).stream()
-          .filter(ReceiptService::offeredOnReceipts)
-          .map(c -> ExpenseCategoryService.toDto(c, uses.getOrDefault(c.getId(), 0L)))
-          .sorted(Comparator.comparingLong(CategoryDto::uses).reversed())
-          .toList();
+      List<CategoryDto> offered = offeredCategories(d);
       if (!offered.isEmpty()) funds.add(new FundOption(d.getCode(), d.getName(), offered));
     }
+    return new OptionsDto(storeOptions(), funds, eventOptions(older));
+  }
 
+  /**
+   * The same choices for one fund's treasurer or secretary: stores, this fund's categories and only
+   * this fund's kind of event (thaalis for FMB, niyaz for Niyaz). Only reads, so it takes no lock.
+   */
+  @Transactional(readOnly = true)
+  public FundOptionsDto fundOptions(Person actor, String dept, boolean older) {
+    FinanceDepartment d = access.require(actor, dept, Capability.EXPENSE_READ);
+    List<EventOption> fundEvents = eventOptions(older).stream()
+        .filter(e -> d.getCode().equals(e.fundCode()))
+        .toList();
+    return new FundOptionsDto(storeOptions(), offeredCategories(d), fundEvents);
+  }
+
+  private List<StoreOption> storeOptions() {
+    return stores.findAllByActiveTrueOrderByDisplayOrderAscNameAsc().stream()
+        .map(s -> new StoreOption(s.getId(), s.getName()))
+        .toList();
+  }
+
+  /** A fund's categories a receipt part may use: active, never Catering or Cleaning, most used first. */
+  private List<CategoryDto> offeredCategories(FinanceDepartment d) {
+    Map<Long, Long> uses = lines.countUsesByCategory(d.getId()).stream()
+        .collect(Collectors.toMap(ExpenseLineRepository.CategoryUse::getCategoryId,
+            ExpenseLineRepository.CategoryUse::getUses));
+    return categoryRepo.findByDepartmentIdOrderByNameAsc(d.getId()).stream()
+        .filter(ReceiptService::offeredOnReceipts)
+        .map(c -> ExpenseCategoryService.toDto(c, uses.getOrDefault(c.getId(), 0L)))
+        .sorted(Comparator.comparingLong(CategoryDto::uses).reversed())
+        .toList();
+  }
+
+  /** Thaalis and niyaz from 30 days back (365 when `older`) to 14 days ahead, not drafts, newest first. */
+  private List<EventOption> eventOptions(boolean older) {
     LocalDate today = LocalDate.now();
-    List<EventOption> eventOptions = events
+    return events
         .findByEventDateBetweenAndStatusNotOrderByEventDateDescIdDesc(
             today.minusDays(older ? 365 : 30), today.plusDays(14), EventStatus.DRAFT)
         .stream()
@@ -160,7 +185,6 @@ public class ReceiptService {
         .map(e -> new EventOption(e.getId(), e instanceof ThaaliEvent ? "THAALI" : "NIYAZ", eventLabel(e),
             e.getEventDate(), e.getStatus() == EventStatus.CANCELLED, fundCodeFor(e)))
         .toList();
-    return new OptionsDto(storeOptions, funds, eventOptions);
   }
 
   /** The caller's own receipts, newest first, and what they are owed. */

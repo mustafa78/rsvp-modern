@@ -56,6 +56,12 @@ public final class ExpenseDtos {
   /** What the "Add a receipt" form offers. */
   public record OptionsDto(List<StoreOption> stores, List<FundOption> funds, List<EventOption> events) {}
 
+  /**
+   * What a fund's own expense forms offer its treasurer: stores, this fund's categories (as in
+   * FundOption) and only this fund's kind of event.
+   */
+  public record FundOptionsDto(List<StoreOption> stores, List<CategoryDto> categories, List<EventOption> events) {}
+
   public record StoreOption(Long id, String name) {}
 
   /** `categories`: active, never CATERING or CLEANING, most used first. */

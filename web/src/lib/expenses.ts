@@ -74,12 +74,52 @@ export type FundOption = { code: string; name: string; categories: ExpenseCatego
 export type EventOption = { id: number; type: 'THAALI' | 'NIYAZ'; label: string; date: string; cancelled: boolean; fundCode: string };
 export type ExpenseOptions = { stores: StoreOption[]; funds: FundOption[]; events: EventOption[] };
 
+/** What a fund's own expense forms offer its treasurer: only this fund's categories and kind of event. */
+export type FundOptions = { stores: StoreOption[]; categories: ExpenseCategory[]; events: EventOption[] };
+
+/** One expense line as the fund's lists show it. `paidOn`: the payout's date once PAID. */
+export type ExpenseRow = {
+  lineId: number;
+  receiptId: number | null;
+  shopperName: string | null;
+  storeName: string | null;
+  expenseDate: string;
+  eventLabel: string | null;
+  categoryName: string | null;
+  description: string | null;
+  amount: number;
+  status: LineStatus;
+  yearLabel: string | null;
+  paidOn: string | null;
+  noRepayment: boolean;
+  fundPaid: boolean;
+};
+
+/** Everything one person is owed by the fund. `oldest`: the earliest expense date among the lines. */
+export type Payee = { personId: number; name: string | null; total: number; receiptCount: number; oldest: string | null; lines: ExpenseRow[] };
+
+export type Payout = {
+  id: number; payeeName: string | null; paidOn: string; method: string; reference: string | null;
+  amount: number; voided: boolean; voidReason: string | null;
+};
+
 export type TeamFilters = { status?: LineStatus | ''; shopperId?: number | null };
 
 export function useExpenseOptions(older = false, enabled = true) {
   return useQuery<ExpenseOptions>({
     queryKey: ['expenses-options', older],
     queryFn: async () => (await api.get(`/expenses/options${older ? '?older=true' : ''}`)).data,
+    enabled,
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
+/** Stores, this fund's categories and this fund's recent events, from the finance endpoint. */
+export function useFundOptions(code: string, older = false, enabled = true) {
+  return useQuery<FundOptions>({
+    queryKey: ['finance-expense-options', code, older],
+    queryFn: async () => (await api.get(`/finance/${code}/expenses/options${older ? '?older=true' : ''}`)).data,
     enabled,
     retry: false,
     staleTime: 60_000,

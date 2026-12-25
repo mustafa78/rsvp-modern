@@ -20,6 +20,7 @@ import com.acme.rsvp.finance.expense.ExpenseDtos.ApproveRequest;
 import com.acme.rsvp.finance.expense.ExpenseDtos.CategoryDto;
 import com.acme.rsvp.finance.expense.ExpenseDtos.CountsDto;
 import com.acme.rsvp.finance.expense.ExpenseDtos.ExpenseRowDto;
+import com.acme.rsvp.finance.expense.ExpenseDtos.FundOptionsDto;
 import com.acme.rsvp.finance.expense.ExpenseDtos.FundPaidRequest;
 import com.acme.rsvp.finance.expense.ExpenseDtos.PayeeDto;
 import com.acme.rsvp.finance.expense.ExpenseDtos.PayoutDto;
@@ -42,12 +43,14 @@ public class FinanceExpenseController {
   private final ExpenseCategoryService categories;
   private final ExpenseReviewService review;
   private final PayoutService payouts;
+  private final ReceiptService receipts;
 
   public FinanceExpenseController(ExpenseCategoryService categories, ExpenseReviewService review,
-      PayoutService payouts) {
+      PayoutService payouts, ReceiptService receipts) {
     this.categories = categories;
     this.review = review;
     this.payouts = payouts;
+    this.receipts = receipts;
   }
 
   @GetMapping("/{dept}/expense-categories")
@@ -72,6 +75,13 @@ public class FinanceExpenseController {
       @PathVariable Long id) {
     categories.delete(actor, dept, id);
     return ResponseEntity.noContent().build();
+  }
+
+  /** Stores, this fund's categories and recent events of this fund, for the treasurer's forms. */
+  @GetMapping("/{dept}/expenses/options")
+  public FundOptionsDto options(@AuthenticationPrincipal Person actor, @PathVariable String dept,
+      @RequestParam(defaultValue = "false") boolean older) {
+    return receipts.fundOptions(actor, dept, older);
   }
 
   /* ---------------------------------------------------------------- treasurer review */

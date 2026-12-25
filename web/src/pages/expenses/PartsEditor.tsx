@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { ExpenseCategory, ExpenseOptions, Part, emptyPart, fundShort, partsTotal, toCents, useExpenseOptions, dollars } from '../../lib/expenses';
+import { EventOption, ExpenseCategory, ExpenseOptions, Part, emptyPart, fundShort, partsTotal, toCents, useExpenseOptions, dollars } from '../../lib/expenses';
 import { CheckIcon, PlusIcon, SearchIcon, btn, card, field, label } from '../admin/finance/ui';
 import { errMsg } from '../../lib/webinars';
 
@@ -11,28 +11,43 @@ const pillOn = `${pill} border-purple-600 bg-purple-50 text-purple-800`;
 const pillOff = `${pill} border-gray-300 bg-white text-gray-700 hover:bg-gray-50`;
 
 /**
+ * Where "An older event…" gets its list. `on`: the older list is wanted. Left out, the editor asks
+ * the shoppers' endpoint itself; a treasurer's form passes its own fund's list instead.
+ */
+export type OlderEvents = { on: boolean; turnOn: () => void; events: EventOption[] | undefined; loading: boolean; error: string | null };
+
+/**
  * What a receipt was for: one card per part, each with what it was for, a category and an amount,
  * and a line saying whether the parts add up to the total. `fundCode` limits "For" to one fund.
  */
-export default function PartsEditor({ options, total, parts, onChange, fundCode }: {
+export default function PartsEditor({ options, total, parts, onChange, fundCode, older: given }: {
   options: ExpenseOptions;
   total: string;
   parts: Part[];
   onChange: (p: Part[]) => void;
   fundCode?: string;
+  older?: OlderEvents;
 }) {
   // "An older event…" reloads the list with up to a year of events. Turned on by itself when a
   // part being fixed names an event older than the usual list.
-  const [older, setOlder] = useState(false);
-  const olderQ = useExpenseOptions(true, older);
-  const events = (older && olderQ.data ? olderQ.data.events : options.events)
+  const [olderOn, setOlderOn] = useState(false);
+  const olderQ = useExpenseOptions(true, olderOn && !given);
+  const older: OlderEvents = given ?? {
+    on: olderOn,
+    turnOn: () => setOlderOn(true),
+    events: olderQ.data?.events,
+    loading: olderQ.isLoading,
+    error: olderQ.error ? errMsg(olderQ.error) : null,
+  };
+  const events = (older.on && older.events ? older.events : options.events)
     .filter((e) => !fundCode || e.fundCode === fundCode);
   const funds = options.funds.filter((f) => !fundCode || f.code === fundCode);
 
+  const turnOn = older.turnOn;
   useEffect(() => {
     const missing = parts.some((p) => p.eventId !== null && !options.events.some((e) => e.id === p.eventId));
-    if (missing) setOlder(true);
-  }, [parts, options.events]);
+    if (missing) turnOn();
+  }, [parts, options.events]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = (i: number, patch: Partial<Part>) => onChange(parts.map((p, j) => (j === i ? { ...p, ...patch } : p)));
   const remove = (i: number) => onChange(parts.filter((_, j) => j !== i));
@@ -45,8 +60,8 @@ export default function PartsEditor({ options, total, parts, onChange, fundCode 
     <div className="space-y-3">
       {parts.map((p, i) => (
         <PartCard key={i} index={i} part={p} count={parts.length} events={events} funds={funds}
-          olderError={older && olderQ.error ? errMsg(olderQ.error) : null} loadingOlder={older && olderQ.isLoading}
-          onOlder={() => setOlder(true)} onChange={(patch) => set(i, patch)} onRemove={() => remove(i)} />
+          olderError={older.on ? older.error : null} loadingOlder={older.on && older.loading}
+          onOlder={older.turnOn} onChange={(patch) => set(i, patch)} onRemove={() => remove(i)} />
       ))}
 
       <button type="button" onClick={() => onChange([...parts, emptyPart()])}

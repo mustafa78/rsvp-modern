@@ -164,22 +164,3 @@ export default function ExpenseShell({ fund, title, subtitle, children }: {
     </div>
   );
 }
-
-/** A tab whose screen comes next. Keeps the menu and tabs complete until then. */
-export function ExpensePlaceholder({ title }: { title: string }) {
-  const code = useRouteFund();
-  const fund = useFund(code ?? 'FMB');
-  if (!code) return <FinanceLocked title="Finance" message="Page not found." />;
-  return (
-    <ExpenseShell fund={fund} title={title}>
-      <div className={`${card} px-6 py-14 text-center`}>
-        <p className="font-semibold text-gray-900">This screen is being built.</p>
-        <p className="mt-1 text-sm text-gray-500">Use To review in the meantime.</p>
-      </div>
-    </ExpenseShell>
-  );
-}
-
-export const ExpenseToPay = () => <ExpensePlaceholder title="To pay" />;
-export const ExpenseAll = () => <ExpensePlaceholder title="All expenses" />;
-export const ExpenseCategories = () => <ExpensePlaceholder title="Expense categories" />;

@@ -55,7 +55,9 @@ import FmbReminders from './pages/admin/finance/FmbReminders'
 import FmbChecks from './pages/admin/finance/FmbChecks'
 import { IncomeRoute } from './pages/admin/finance/FinanceShell'
 import ExpenseReview from './pages/admin/finance/expenses/ExpenseReview'
-import { ExpenseAll, ExpenseCategories, ExpenseToPay } from './pages/admin/finance/expenses/ExpenseShell'
+import ExpensePay from './pages/admin/finance/expenses/ExpensePay'
+import ExpenseList from './pages/admin/finance/expenses/ExpenseList'
+import ExpenseCategories from './pages/admin/finance/expenses/ExpenseCategories'
 import MyExpenses from './pages/expenses/MyExpenses'
 import AddReceipt from './pages/expenses/AddReceipt'
 import TeamReceipts from './pages/expenses/TeamReceipts'
@@ -125,8 +127,8 @@ const router = createBrowserRouter([
           { path: 'finance/niyaz', element: <Navigate to="/admin/finance/niyaz/expenses" replace /> },
           { path: 'finance/niyaz/years', element: <FmbYears code="NIYAZ" /> },
           { path: 'finance/:fund/expenses', element: <ExpenseReview /> },
-          { path: 'finance/:fund/expenses/pay', element: <ExpenseToPay /> },
-          { path: 'finance/:fund/expenses/all', element: <ExpenseAll /> },
+          { path: 'finance/:fund/expenses/pay', element: <ExpensePay /> },
+          { path: 'finance/:fund/expenses/all', element: <ExpenseList /> },
           { path: 'finance/:fund/expenses/categories', element: <ExpenseCategories /> },
         ],
       },
