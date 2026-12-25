@@ -13,17 +13,20 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import com.acme.rsvp.exception.NotFoundException;
 import com.acme.rsvp.finance.FinanceDepartmentRepository;
@@ -38,6 +41,7 @@ import com.acme.rsvp.repository.IngredientStoreRepository;
 import com.acme.rsvp.repository.PersonRepository;
 import com.acme.rsvp.support.PostgresIntegrationTest;
 import com.acme.rsvp.support.TestData;
+import com.acme.rsvp.web.GlobalExceptionHandler;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -445,5 +449,55 @@ class ReceiptSubmitTest extends PostgresIntegrationTest {
     Person shopper = data.person(true, "SHOPPER");
     assertThat(shopper.getPasswordChangedAt()).isNull();
     assertThat(call(shopper, HttpMethod.GET, "/mine").getStatus()).isEqualTo(200);
+  }
+
+  /**
+   * The approval guard. update and withdraw load the receipt through findByIdForUpdate, so the line
+   * statuses they check cannot change before they act; here a line is approved before the call and
+   * neither a full rewrite nor a withdraw may touch it.
+   */
+  @Test
+  void anApprovedLineIsNeverReplacedOrDeleted() throws Exception {
+    Person shopper = who("SHOPPER");
+    long groceries = category("FMB", "Groceries");
+    JsonNode dto = ok(submit(shopper, receipt("25.00", part("FMB", null, groceries, null, "25.00")), JPEG));
+    long id = dto.get("id").asLong();
+    long lineId = dto.get("lines").get(0).get("id").asLong();
+    sql("UPDATE finance_expense_lines SET status = 'APPROVED' WHERE id = ?", lineId);
+
+    String rewrite = receipt("\"storeName\":\"Other Grocer\"", LocalDate.now(), "30.00",
+        part("NIYAZ", null, category("NIYAZ", "Groceries"), null, "30.00"));
+    assertThat(send(HttpMethod.PUT, "/receipts/" + id, shopper, rewrite, PDF).getStatus()).isEqualTo(409);
+    assertThat(call(shopper, HttpMethod.DELETE, "/receipts/" + id).getStatus()).isEqualTo(409);
+
+    entityManager.clear();
+    assertThat(jdbc.queryForList("SELECT id, status, amount FROM finance_expense_lines WHERE receipt_id = ?", id))
+        .hasSize(1)
+        .first().satisfies(row -> {
+          assertThat(((Number) row.get("id")).longValue()).isEqualTo(lineId);
+          assertThat(row.get("status")).isEqualTo("APPROVED");
+          assertThat((java.math.BigDecimal) row.get("amount")).isEqualByComparingTo("25.00");
+        });
+    assertThat(receipts.findById(id)).isPresent();
+  }
+
+  @Test
+  void anOversizeFileGetsThePlainMessage() throws Exception {
+    Person shopper = who("SHOPPER");
+    long before = receipts.count();
+    long onDisk = filesOnDisk();
+    byte[] big = bytes(5 * 1024 * 1024 + 1, 0xFF, 0xD8, 0xFF, 0xE0);
+    MockHttpServletResponse r = submit(shopper,
+        receipt("6.00", part("FMB", null, category("FMB", "Groceries"), null, "6.00")), big);
+    assertThat(r.getStatus()).isEqualTo(400);
+    assertThat(r.getContentAsString()).contains("That file is larger than 5 MB.");
+    assertThat(receipts.count()).isEqualTo(before);
+    assertThat(filesOnDisk()).isEqualTo(onDisk);
+
+    // Past Spring's own multipart limit the request never reaches the service; the answer reads the same.
+    ResponseEntity<Map<String, String>> tooLarge =
+        new GlobalExceptionHandler().handleTooLarge(new MaxUploadSizeExceededException(6L * 1024 * 1024));
+    assertThat(tooLarge.getStatusCode().value()).isEqualTo(400);
+    assertThat(tooLarge.getBody()).containsEntry("error", "That file is larger than 5 MB.");
   }
 }

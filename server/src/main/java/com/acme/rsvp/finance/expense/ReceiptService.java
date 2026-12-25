@@ -415,9 +415,13 @@ public class ReceiptService {
     }
   }
 
-  /** The caller's own receipt. Another person's is "not found", or refused when they may see it. */
+  /**
+   * The caller's own receipt, with its row locked until the transaction ends, so a treasurer cannot
+   * approve a line between this check of the line statuses and the change that follows it.
+   * Another person's receipt is "not found", or refused when they may see it.
+   */
   private Receipt own(Person actor, Long id) {
-    Receipt r = receipts.findById(id).orElseThrow(() -> new NotFoundException("Receipt not found"));
+    Receipt r = receipts.findByIdForUpdate(id).orElseThrow(() -> new NotFoundException("Receipt not found"));
     if (Objects.equals(r.getSubmittedBy(), actor.getId())) return r;
     if (maySee(actor, r)) {
       throw new ForbiddenException("Only the person who submitted this receipt can change it.");
