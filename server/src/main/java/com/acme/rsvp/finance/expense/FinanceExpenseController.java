@@ -13,8 +13,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.acme.rsvp.finance.expense.ExpenseDtos.ApproveRequest;
 import com.acme.rsvp.finance.expense.ExpenseDtos.CategoryDto;
+import com.acme.rsvp.finance.expense.ExpenseDtos.ResplitRequest;
+import com.acme.rsvp.finance.expense.ExpenseDtos.ReviewReceiptDto;
 import com.acme.rsvp.finance.expense.ExpenseDtos.SaveCategoryRequest;
+import com.acme.rsvp.finance.expense.ExpenseDtos.SendBackRequest;
 import com.acme.rsvp.model.Person;
 
 import jakarta.validation.Valid;
@@ -25,9 +29,11 @@ import jakarta.validation.Valid;
 public class FinanceExpenseController {
 
   private final ExpenseCategoryService categories;
+  private final ExpenseReviewService review;
 
-  public FinanceExpenseController(ExpenseCategoryService categories) {
+  public FinanceExpenseController(ExpenseCategoryService categories, ExpenseReviewService review) {
     this.categories = categories;
+    this.review = review;
   }
 
   @GetMapping("/{dept}/expense-categories")
@@ -52,5 +58,43 @@ public class FinanceExpenseController {
       @PathVariable Long id) {
     categories.delete(actor, dept, id);
     return ResponseEntity.noContent().build();
+  }
+
+  /* ---------------------------------------------------------------- treasurer review */
+
+  @GetMapping("/{dept}/expenses/review")
+  public List<ReviewReceiptDto> reviewQueue(@AuthenticationPrincipal Person actor, @PathVariable String dept) {
+    return review.queue(actor, dept);
+  }
+
+  @GetMapping("/{dept}/expenses/receipts/{id}")
+  public ReviewReceiptDto receipt(@AuthenticationPrincipal Person actor, @PathVariable String dept,
+      @PathVariable Long id) {
+    return review.get(actor, dept, id);
+  }
+
+  @PutMapping("/{dept}/expenses/receipts/{id}/lines")
+  public ReviewReceiptDto resplit(@AuthenticationPrincipal Person actor, @PathVariable String dept,
+      @PathVariable Long id, @Valid @RequestBody ResplitRequest req) {
+    return review.resplit(actor, dept, id, req);
+  }
+
+  /** The body may be left out: the lines then count in the year that covers their date. */
+  @PostMapping("/{dept}/expenses/receipts/{id}/approve")
+  public ReviewReceiptDto approve(@AuthenticationPrincipal Person actor, @PathVariable String dept,
+      @PathVariable Long id, @RequestBody(required = false) ApproveRequest req) {
+    return review.approve(actor, dept, id, req);
+  }
+
+  @PostMapping("/{dept}/expenses/receipts/{id}/send-back")
+  public ReviewReceiptDto sendBack(@AuthenticationPrincipal Person actor, @PathVariable String dept,
+      @PathVariable Long id, @Valid @RequestBody SendBackRequest req) {
+    return review.sendBack(actor, dept, id, req);
+  }
+
+  @PostMapping("/{dept}/expenses/receipts/{id}/reopen")
+  public ReviewReceiptDto reopen(@AuthenticationPrincipal Person actor, @PathVariable String dept,
+      @PathVariable Long id) {
+    return review.reopen(actor, dept, id);
   }
 }

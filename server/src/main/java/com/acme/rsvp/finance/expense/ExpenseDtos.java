@@ -62,4 +62,21 @@ public final class ExpenseDtos {
   public record FundOption(String code, String name, List<CategoryDto> categories) {}
 
   public record EventOption(Long id, String type, String label, LocalDate date, boolean cancelled, String fundCode) {}
+
+  /* ---------------------------------------------------------------- treasurer review */
+
+  /**
+   * A receipt as one fund's treasurer sees it. `receipt.lines` holds every line; the screen greys
+   * those whose fundCode is another fund. `fundShare`: the sum of this fund's lines.
+   */
+  public record ReviewReceiptDto(ReceiptDto receipt, BigDecimal fundShare, boolean hasOtherFunds) {}
+
+  /** The treasurer's new split of this fund's waiting share. */
+  public record ResplitRequest(@NotEmpty List<@Valid PartRequest> parts) {}
+
+  /** `useOpenYear`: count the lines in the fund's open year when no open year covers their date. */
+  public record ApproveRequest(boolean useOpenYear) {}
+
+  /** `wrongShare`: the split between funds is wrong, so every part not yet paid goes back too. */
+  public record SendBackRequest(@NotBlank @Size(max = 300) String reason, boolean wrongShare) {}
 }

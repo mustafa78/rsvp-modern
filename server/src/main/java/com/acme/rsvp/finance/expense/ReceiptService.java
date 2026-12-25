@@ -84,8 +84,8 @@ public class ReceiptService {
   /** The receipt fields every save checks, after the store is resolved. */
   private record Header(Long storeId, String storeName, LocalDate purchasedOn, BigDecimal total) {}
 
-  /** One checked part, ready to become a line. */
-  private record Part(FinanceDepartment fund, Long eventId, ExpenseCategory category, String description,
+  /** One checked part, ready to become a line. Also used by the treasurer's re-split. */
+  record Part(FinanceDepartment fund, Long eventId, ExpenseCategory category, String description,
       BigDecimal amount, LocalDate expenseDate) {}
 
   /** A file's bytes and type, for the file endpoint. */
@@ -446,7 +446,7 @@ public class ReceiptService {
     return new Header(null, typed, req.purchasedOn(), total);
   }
 
-  private List<Part> parts(List<PartRequest> requests, LocalDate purchasedOn) {
+  List<Part> parts(List<PartRequest> requests, LocalDate purchasedOn) {
     Map<String, FinanceDepartment> fundsByCode = new HashMap<>();
     List<Part> out = new ArrayList<>();
     for (PartRequest p : requests) {
@@ -479,7 +479,7 @@ public class ReceiptService {
     return out;
   }
 
-  private static void requireAddsUp(List<Part> parts, BigDecimal expected) {
+  static void requireAddsUp(List<Part> parts, BigDecimal expected) {
     BigDecimal sum = parts.stream().map(Part::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
     if (sum.compareTo(expected) != 0) {
       NumberFormat dollars = NumberFormat.getCurrencyInstance(Locale.US);
@@ -510,7 +510,7 @@ public class ReceiptService {
     r.setNoRepayment(req.noRepayment());
   }
 
-  private void addLines(Receipt r, Long payeeId, List<Part> parts) {
+  void addLines(Receipt r, Long payeeId, List<Part> parts) {
     for (Part p : parts) {
       ExpenseLine l = new ExpenseLine();
       l.setDepartmentId(p.fund().getId());

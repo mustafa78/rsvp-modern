@@ -15,6 +15,12 @@ public interface ReceiptRepository extends JpaRepository<Receipt, Long> {
 
   List<Receipt> findAllByOrderByIdDesc();
 
+  /** Receipts with a line of this fund in this status, oldest first. */
+  @Query("select r from Receipt r where exists (select 1 from ExpenseLine l where l.receiptId = r.id "
+      + "and l.departmentId = :departmentId and l.status = :status) order by r.id asc")
+  List<Receipt> findWithFundLineInStatus(@Param("departmentId") Long departmentId,
+      @Param("status") ExpenseLine.Status status);
+
   /**
    * The receipt with its row locked (SELECT ... FOR UPDATE) until the transaction ends. Everything
    * that reads a receipt's line statuses and then changes its lines (fix, withdraw, approve, send
