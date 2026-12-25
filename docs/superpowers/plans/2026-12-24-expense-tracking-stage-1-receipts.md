@@ -535,3 +535,5 @@ export default function ExpenseShell(props: { fund: ReturnType<typeof useFund>; 
 - Back up the database. The first deploy creates the `receipts` volume; confirm the next backup produces a `rsvp_prod_receipts_*.tar.gz`.
 - After deploying: the Super Admin creates and opens a Niyaz year, assigns `SHOPPER`, `FMB_SECRETARY`, `NIYAZ_TREASURER` and `NIYAZ_SECRETARY`, and submits one small receipt of their own end to end before telling shoppers.
 - QA first, with invented receipts only.
+- After deploying (V45): only the Super Admin can assign or remove `SHOPPING_COORDINATOR`. Existing holders keep it, and Admins can still manage their accounts; Admins can no longer assign or remove the role.
+- Receipts archives are kept 7 days (database dumps 30); see DEPLOYMENT.md "Receipt files".

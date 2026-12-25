@@ -49,7 +49,7 @@ The site went live with the income side of FMB Finance (takhmeen, payments, post
 | Role (code) | New? | Protected? | Does | Sees |
 |---|---|---|---|---|
 | Shopper (`SHOPPER`) | new | no, an Admin assigns it | Submits own receipts, fixes ones sent back | Own receipts and own repayments only |
-| Shopping Coordinator (`SHOPPING_COORDINATOR`), the procurement lead | existing | no | As today. Also a read-only "Team receipts" view | Every shopper's receipts with amounts and status, both funds. No other finance data |
+| Shopping Coordinator (`SHOPPING_COORDINATOR`), the procurement lead | existing | no, but only the Super Admin assigns it | As today. Also a read-only "Team receipts" view | Every shopper's receipts with amounts and status, both funds. No other finance data |
 | FMB secretary (`FMB_SECRETARY`) | new | yes | Records caterer and cleaner charges for thaalis; manages FMB expense categories, helpers and cleaners | All FMB expenses. **No income**: no takhmeen, payments, balances, checks or reminders |
 | FMB treasurer (`FMB_TREASURER`) | existing | yes | Reviews FMB parts, pays shoppers, caterers and cleaners; manages FMB expense categories | All FMB expenses, plus the income they already see |
 | Niyaz treasurer (`NIYAZ_TREASURER`) | new | yes | The same as the FMB treasurer, for the Niyaz fund | All Niyaz expenses only |
@@ -57,6 +57,8 @@ The site went live with the income side of FMB Finance (takhmeen, payments, post
 | Janab (`FMB_TAKHMEEN`) | existing | yes | View only | Expenses of both funds |
 | Super Admin | existing | yes | Everything, plus setup | Everything |
 | Admin | existing | yes | Nothing | Nothing, as with the rest of finance |
+
+Decided by Mustafa on December 25, 2026: only the Super Admin can give or remove Shopping Coordinator, because it can read every shopper's receipts; Admins can still manage a holder's account.
 
 Decided by Mustafa: shoppers enter their own receipts; each treasurer handles only their own fund's part; only people with the Shopper role may submit; the lead sees the whole team's receipts; the FMB secretary decides caterer amounts and they vary each time.
 
@@ -126,7 +128,7 @@ A person may hold several roles. The procurement lead also gets `SHOPPER` if the
 - An expense line belongs to the fund's finance year whose date range contains its event date, or its purchase date when general. The year is set when the line is approved.
 - Approving and paying need that year to be OPEN, as with income. Submitting a receipt never depends on a year.
 - If no OPEN year covers the date, approval (and saving a charge) is refused with a plain message naming the date and offering to count it in the fund's current open year instead. (Claude's call.)
-- A year cannot be closed while it has Approved unpaid expense lines; the close screen lists them. Waiting receipts do not block closing, because they have no year yet. (Claude's call.)
+- A year cannot be closed while it has Approved unpaid expense lines; the close screen shows how many there are (a count, not a list; decided by Mustafa on December 25, 2026). Waiting receipts do not block closing, because they have no year yet. (Claude's call.)
 - The Niyaz fund needs its own years, created by the Super Admin before the Niyaz treasurer can approve anything. Takhmeen rate fields do not apply to it.
 
 **Privacy and safety**

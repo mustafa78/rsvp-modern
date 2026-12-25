@@ -14,6 +14,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 BACKUP_DIR="${PROJECT_DIR}/backups"
 RETENTION_DAYS=30
+# Each receipts archive is a full copy of every receipt ever uploaded, so it grows without end;
+# keep only the most recent week of them (the database dumps keep 30 days).
+RECEIPTS_RETENTION_DAYS=7
 
 # Load environment variables from .env file
 if [ -f "${PROJECT_DIR}/.env" ]; then
@@ -58,9 +61,9 @@ else
 fi
 
 # Remove backups older than retention period
-echo "$(date '+%Y-%m-%d %H:%M:%S') - Cleaning up backups older than $RETENTION_DAYS days..."
+echo "$(date '+%Y-%m-%d %H:%M:%S') - Cleaning up database backups older than $RETENTION_DAYS days and receipts archives older than $RECEIPTS_RETENTION_DAYS days..."
 find "$BACKUP_DIR" -name "rsvp_prod_*.sql.gz" -type f -mtime +$RETENTION_DAYS -delete
-find "$BACKUP_DIR" -name "rsvp_prod_receipts_*.tar.gz" -type f -mtime +$RETENTION_DAYS -delete
+find "$BACKUP_DIR" -name "rsvp_prod_receipts_*.tar.gz" -type f -mtime +$RECEIPTS_RETENTION_DAYS -delete
 
 # List remaining backups
 BACKUP_COUNT=$(find "$BACKUP_DIR" -name "rsvp_prod_*.sql.gz" -type f | wc -l)
