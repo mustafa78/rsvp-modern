@@ -75,13 +75,17 @@ public class FinanceService {
     return access.departmentsFor(actor).stream()
         .map(d -> new DepartmentDto(d.getCode(), d.getName(),
             access.has(actor, d, Capability.PLEDGE), access.has(actor, d, Capability.COLLECT),
-            access.has(actor, d, Capability.MANAGE)))
+            access.has(actor, d, Capability.MANAGE),
+            d.hasIncome(), access.has(actor, d, Capability.READ),
+            access.has(actor, d, Capability.EXPENSE_REVIEW), access.has(actor, d, Capability.EXPENSE_CHARGE),
+            access.has(actor, d, Capability.EXPENSE_SETUP)))
         .toList();
   }
 
+  /** The year list is shared setup, not income: anyone who sees the fund's expenses may read it. */
   @Transactional(readOnly = true)
   public List<YearDto> years(Person actor, String dept) {
-    FinanceDepartment d = access.require(actor, dept, Capability.READ);
+    FinanceDepartment d = access.require(actor, dept, Capability.EXPENSE_READ);
     return years.findByDepartmentIdOrderByStartsOnDesc(d.getId()).stream().map(FinanceService::toDto).toList();
   }
 

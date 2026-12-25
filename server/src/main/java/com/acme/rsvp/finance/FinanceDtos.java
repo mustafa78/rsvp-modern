@@ -15,7 +15,10 @@ import jakarta.validation.constraints.Size;
 public final class FinanceDtos {
   private FinanceDtos() {}
 
-  public record DepartmentDto(String code, String name, boolean canPledge, boolean canCollect, boolean canManage) {}
+  /** hasIncome: the fund keeps pledges and collection. canSeeIncome: this person may open them. */
+  public record DepartmentDto(String code, String name, boolean canPledge, boolean canCollect, boolean canManage,
+      boolean hasIncome, boolean canSeeIncome, boolean canReviewExpenses, boolean canChargeExpenses,
+      boolean canSetupExpenses) {}
 
   public record YearDto(Long id, String label, LocalDate startsOn, LocalDate endsOn,
       BigDecimal firstUnitRate, BigDecimal multiUnitRate, String status) {}

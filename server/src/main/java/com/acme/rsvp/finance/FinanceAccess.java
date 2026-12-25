@@ -22,14 +22,22 @@ import com.acme.rsvp.service.ProtectedRoleGuard;
 public class FinanceAccess {
 
   public enum Capability {
-    /** See the department's records. Either department role gives this. */
+    /** See the department's income records. The pledge or the collect role gives this. */
     READ,
     /** Record and change pledges (takhmeen). */
     PLEDGE,
     /** Record payments. */
     COLLECT,
     /** Set up years and import. Super Admin only. */
-    MANAGE
+    MANAGE,
+    /** See the fund's expenses. The pledge, collect, secretary or viewer role gives this. */
+    EXPENSE_READ,
+    /** Review expenses, repay them, and record expenses paid from the fund. The collect role. */
+    EXPENSE_REVIEW,
+    /** Record charges against the fund. The secretary role. */
+    EXPENSE_CHARGE,
+    /** Set up the fund's expense categories. The collect or secretary role. */
+    EXPENSE_SETUP
   }
 
   static final String CHANGE_PASSWORD_FIRST = "Change your password before opening finance screens.";
@@ -57,22 +65,33 @@ public class FinanceAccess {
 
   public boolean has(Person actor, FinanceDepartment d, Capability capability) {
     if (guard.isSuperAdmin(actor)) return true;
-    boolean pledge = actor.getRoles().contains(d.getPledgeRole());
-    boolean collect = actor.getRoles().contains(d.getCollectRole());
+    boolean pledge = holds(actor, d.getPledgeRole());
+    boolean collect = holds(actor, d.getCollectRole());
+    boolean secretary = holds(actor, d.getSecretaryRole());
+    boolean viewer = holds(actor, d.getViewerRole());
     return switch (capability) {
       case READ -> pledge || collect;
       case PLEDGE -> pledge;
       case COLLECT -> collect;
       case MANAGE -> false;
+      case EXPENSE_READ -> pledge || collect || secretary || viewer;
+      case EXPENSE_REVIEW -> collect;
+      case EXPENSE_CHARGE -> secretary;
+      case EXPENSE_SETUP -> collect || secretary;
     };
   }
 
-  /** The departments this person may open. */
+  /** The departments this person may open: those where they see income or expenses. */
   public List<FinanceDepartment> departmentsFor(Person actor) {
     requireChangedPassword(actor);
     return departments.findByActiveTrueOrderByNameAsc().stream()
-        .filter(d -> has(actor, d, Capability.READ))
+        .filter(d -> has(actor, d, Capability.READ) || has(actor, d, Capability.EXPENSE_READ))
         .toList();
+  }
+
+  /** A role column may be null (a fund with no secretary, or no income); nobody holds a null role. */
+  private static boolean holds(Person actor, String role) {
+    return role != null && actor.getRoles().contains(role);
   }
 
   /**

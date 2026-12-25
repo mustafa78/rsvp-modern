@@ -18,10 +18,12 @@ class V39MigrationTest extends PostgresIntegrationTest {
   @Autowired TestData data;
 
   @Test
-  void exactlyTheFourRolesAreProtected() {
+  void exactlyTheAdminAndFinanceRolesAreProtected() {
     List<String> names = jdbc.queryForList(
         "select name from roles where protected_role order by name", String.class);
-    assertThat(names).containsExactly("ADMIN", "FMB_TAKHMEEN", "FMB_TREASURER", "SUPER_ADMIN");
+    // The four from V39, and the expense finance roles added by V44 (SHOPPER is not protected).
+    assertThat(names).containsExactly("ADMIN", "FMB_SECRETARY", "FMB_TAKHMEEN", "FMB_TREASURER",
+        "NIYAZ_SECRETARY", "NIYAZ_TREASURER", "SUPER_ADMIN");
   }
 
   @Test
