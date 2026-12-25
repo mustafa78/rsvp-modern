@@ -1,11 +1,41 @@
 import { ReactNode } from 'react';
 import { Link, NavLink, Navigate } from 'react-router-dom';
 import { errMsg } from '../../../lib/webinars';
-import { useChecksDue, useFmb } from '../../../lib/finance';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../../../api/client';
+import { FinanceDepartment, useChecksDue, useFmb } from '../../../lib/finance';
 import { CalendarIcon, CountBadge, LockIcon, btn, card } from './ui';
-import { FundSwitch, YearPicker } from './expenses/ExpenseShell';
+import { FinanceLocked, FundSwitch, YearPicker } from './expenses/ExpenseShell';
 
 type Fmb = ReturnType<typeof useFmb>;
+
+function Skeleton() {
+  return (
+    <div className="mx-auto max-w-6xl animate-pulse space-y-4" aria-busy="true" aria-label="Loading">
+      <div className="h-8 w-56 rounded-lg bg-gray-200" />
+      <div className="h-10 rounded-lg bg-gray-200" />
+      <div className="h-40 rounded-2xl bg-gray-200" />
+    </div>
+  );
+}
+
+/**
+ * Wraps every FMB income route. The page is not mounted, so none of its income queries run, until
+ * the departments are known; someone who may not see FMB income (a secretary) goes to Expenses.
+ */
+export function IncomeRoute({ children }: { children: ReactNode }) {
+  const departments = useQuery<FinanceDepartment[]>({
+    queryKey: ['finance-departments'],
+    queryFn: async () => (await api.get('/finance/departments')).data,
+    retry: false,
+  });
+  if (departments.isLoading) return <Skeleton />;
+  if (departments.error) return <FinanceLocked title="FMB Takhmeen" message={errMsg(departments.error)} />;
+  const d = departments.data?.find((x) => x.code === 'FMB');
+  if (!d) return <FinanceLocked title="FMB Finance" message="You do not have access to this." />;
+  if (!(d.hasIncome && d.canSeeIncome)) return <Navigate to="/admin/finance/fmb/expenses" replace />;
+  return <>{children}</>;
+}
 
 /**
  * The frame every FMB finance screen sits in: title, tabs, the year picker, and the messages for

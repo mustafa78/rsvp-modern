@@ -100,7 +100,7 @@ function ReviewBody({ fund }: { fund: ReturnType<typeof useFund> }) {
           <p className="mt-1 text-sm text-gray-500">New receipts show here as soon as a shopper sends them.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]">
           <section aria-labelledby="waiting-title">
             <h2 id="waiting-title" className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-gray-500">
               Waiting · oldest first <span className="sr-only">({items.length})</span>
@@ -117,7 +117,7 @@ function ReviewBody({ fund }: { fund: ReturnType<typeof useFund> }) {
                       <Avatar name={r.shopperName ?? r.storeName} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold text-gray-900">{r.shopperName ?? 'Paid by the fund'}</span>
-                        <span className="block truncate text-xs text-gray-500">{r.storeName} · {dateText(r.purchasedOn)}</span>
+                        <span className="block break-words text-xs text-gray-500">{r.storeName} · {dateText(r.purchasedOn)}</span>
                       </span>
                       <span className="flex-shrink-0 text-sm font-semibold tabular-nums text-gray-900">{dollars(i.fundShare)}</span>
                     </button>
@@ -294,7 +294,7 @@ function ReviewDetail({ item, code, canReview, canSetup, categories, refetchCate
         </div>
       </header>
 
-      <div className="grid grid-cols-1 gap-6 px-5 py-5 sm:px-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div className="grid grid-cols-1 gap-6 px-5 py-5 sm:px-6 md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
         <FileViewer receipt={r} />
 
         <section aria-labelledby={`for-${r.id}`} className="min-w-0">
@@ -416,7 +416,7 @@ function PartRow({ part: p, index, code, events, categories, otherIds, canRemove
   return (
     <fieldset className="rounded-xl border border-gray-200 p-3">
       <legend className="sr-only">{short} part {index + 1}</legend>
-      <div className="grid grid-cols-[minmax(0,1fr)_7.5rem] gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3 sm:grid-cols-[minmax(0,1fr)_9rem]">
         <div className="col-span-2 min-w-0">
           <label className={label} htmlFor={`${id}-for`}>For</label>
           <select id={`${id}-for`} className={`${field} mt-1`} value={p.eventId === null ? GENERAL : `e:${p.eventId}`}

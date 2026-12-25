@@ -53,6 +53,7 @@ import FmbContributions from './pages/admin/finance/FmbContributions'
 import FmbSummary from './pages/admin/finance/FmbSummary'
 import FmbReminders from './pages/admin/finance/FmbReminders'
 import FmbChecks from './pages/admin/finance/FmbChecks'
+import { IncomeRoute } from './pages/admin/finance/FinanceShell'
 import ExpenseReview from './pages/admin/finance/expenses/ExpenseReview'
 import { ExpenseAll, ExpenseCategories, ExpenseToPay } from './pages/admin/finance/expenses/ExpenseShell'
 import MyExpenses from './pages/expenses/MyExpenses'
@@ -112,15 +113,15 @@ const router = createBrowserRouter([
           { path: 'webinars/:id/attendees', element: <WebinarAttendees /> },
           { path: 'webinars/:id/report', element: <WebinarReport /> },
           { path: 'webinars/:id/edit', element: <CreateWebinar /> },
-          { path: 'finance/fmb', element: <FmbTakhmeenList /> },
-          { path: 'finance/fmb/entry', element: <FmbTakhmeenEntry /> },
-          { path: 'finance/fmb/years', element: <FmbYears /> },
-          { path: 'finance/fmb/import', element: <FmbImport /> },
-          { path: 'finance/fmb/family/:personId', element: <FmbFamilyAccount /> },
-          { path: 'finance/fmb/contributions', element: <FmbContributions /> },
-          { path: 'finance/fmb/summary', element: <FmbSummary /> },
-          { path: 'finance/fmb/reminders', element: <FmbReminders /> },
-          { path: 'finance/fmb/checks', element: <FmbChecks /> },
+          { path: 'finance/fmb', element: <IncomeRoute><FmbTakhmeenList /></IncomeRoute> },
+          { path: 'finance/fmb/entry', element: <IncomeRoute><FmbTakhmeenEntry /></IncomeRoute> },
+          { path: 'finance/fmb/years', element: <IncomeRoute><FmbYears /></IncomeRoute> },
+          { path: 'finance/fmb/import', element: <IncomeRoute><FmbImport /></IncomeRoute> },
+          { path: 'finance/fmb/family/:personId', element: <IncomeRoute><FmbFamilyAccount /></IncomeRoute> },
+          { path: 'finance/fmb/contributions', element: <IncomeRoute><FmbContributions /></IncomeRoute> },
+          { path: 'finance/fmb/summary', element: <IncomeRoute><FmbSummary /></IncomeRoute> },
+          { path: 'finance/fmb/reminders', element: <IncomeRoute><FmbReminders /></IncomeRoute> },
+          { path: 'finance/fmb/checks', element: <IncomeRoute><FmbChecks /></IncomeRoute> },
           { path: 'finance/niyaz', element: <Navigate to="/admin/finance/niyaz/expenses" replace /> },
           { path: 'finance/niyaz/years', element: <FmbYears code="NIYAZ" /> },
           { path: 'finance/:fund/expenses', element: <ExpenseReview /> },
