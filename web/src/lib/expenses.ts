@@ -224,6 +224,13 @@ export async function sendForm<T>(method: 'POST' | 'PUT', path: string, body: Fo
 /** Where a stored receipt file is opened. */
 export const fileUrl = (id: number) => `${API_BASE}/api/expenses/files/${id}`;
 
+/** The server's answer when a receipt changed while the treasurer was looking at it. */
+export const RECEIPT_CHANGED = 'This receipt changed. Review it again.';
+
+/** The server's limit per file. A file still over it after shrinking is refused before upload. */
+export const MAX_FILE_BYTES = 5 * 1024 * 1024;
+export const FILE_TOO_LARGE = 'That file is larger than 5 MB.';
+
 const SHRINK_ABOVE = 400 * 1024;
 const LONGEST_SIDE = 1600;
 

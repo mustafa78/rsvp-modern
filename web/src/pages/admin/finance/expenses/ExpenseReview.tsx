@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../../api/client';
 import { FundCode, useFund } from '../../../../lib/finance';
 import {
-  ExpenseCategory, LINE_TEXT, LINE_TONE, Line, Receipt, centsText, centsToAmount, dollars, fileUrl, fundShort, lineFor, toCents,
+  ExpenseCategory, LINE_TEXT, LINE_TONE, Line, RECEIPT_CHANGED, Receipt, centsText, centsToAmount, dollars, fileUrl, fundShort, lineFor, toCents,
   useFundOptions,
 } from '../../../../lib/expenses';
 import { errMsg } from '../../../../lib/webinars';
@@ -55,12 +55,16 @@ function ReviewBody({ fund }: { fund: ReturnType<typeof useFund> }) {
   const items = queue.data ?? [];
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  // "This receipt changed": the receipt is read again and shown afresh, with the message above it.
+  const [changed, setChanged] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
   const detailRef = useRef<HTMLDivElement>(null);
   const selected = items.find((i) => i.receipt.id === selectedId) ?? items[0] ?? null;
 
   const pick = (id: number) => {
     setSelectedId(id);
     setDone(null);
+    setChanged(null);
     // On a phone the receipt sits under the list: bring it into view.
     if (window.matchMedia('(max-width: 1023px)').matches) {
       requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
@@ -75,8 +79,18 @@ function ReviewBody({ fund }: { fund: ReturnType<typeof useFund> }) {
     qc.setQueryData<ReviewItem[]>(['finance-expense-review', code], rest);
     setSelectedId(next?.receipt.id ?? null);
     setDone(message);
+    setChanged(null);
     qc.invalidateQueries({ queryKey: ['finance-expense-review', code] });
     qc.invalidateQueries({ queryKey: ['finance-expense-counts', code] });
+  };
+
+  /** The receipt changed under the treasurer: read the queue again and show the receipt as it is now. */
+  const reloadAfterChange = async (message: string) => {
+    setDone(null);
+    setChanged(message);
+    await qc.invalidateQueries({ queryKey: ['finance-expense-review', code] });
+    qc.invalidateQueries({ queryKey: ['finance-expense-counts', code] });
+    setReload((n) => n + 1);
   };
 
   /** A re-split changes the receipt but keeps it in the queue. */
@@ -93,6 +107,7 @@ function ReviewBody({ fund }: { fund: ReturnType<typeof useFund> }) {
   return (
     <div className="space-y-4">
       {done && <Notice tone="success">{done}</Notice>}
+      {changed && <Notice tone="warn">{changed}</Notice>}
       {items.length === 0 ? (
         <div className={`${card} px-6 py-14 text-center`}>
           <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-100">
@@ -131,10 +146,10 @@ function ReviewBody({ fund }: { fund: ReturnType<typeof useFund> }) {
 
           <div ref={detailRef} className="scroll-mt-28">
             {selected && (
-              <ReviewDetail key={selected.receipt.id} item={selected} code={code}
+              <ReviewDetail key={`${selected.receipt.id}:${reload}`} item={selected} code={code}
                 canReview={!!d?.canReviewExpenses} canSetup={!!d?.canSetupExpenses}
                 categories={categories.data ?? []} refetchCategories={() => categories.refetch()}
-                onFinished={finished} onReplaced={replaced} />
+                onFinished={finished} onReplaced={replaced} onChanged={reloadAfterChange} />
             )}
           </div>
         </div>
@@ -153,7 +168,7 @@ const same = (a: EditPart[], b: EditPart[]) =>
   JSON.stringify(a.map(({ key: _k, ...p }) => ({ ...p, description: p.description.trim(), amount: toCents(p.amount) })))
   === JSON.stringify(b.map(({ key: _k, ...p }) => ({ ...p, description: p.description.trim(), amount: toCents(p.amount) })));
 
-function ReviewDetail({ item, code, canReview, canSetup, categories, refetchCategories, onFinished, onReplaced }: {
+function ReviewDetail({ item, code, canReview, canSetup, categories, refetchCategories, onFinished, onReplaced, onChanged }: {
   item: ReviewItem;
   code: FundCode;
   canReview: boolean;
@@ -162,6 +177,7 @@ function ReviewDetail({ item, code, canReview, canSetup, categories, refetchCate
   refetchCategories: () => Promise<{ data?: ExpenseCategory[] }>;
   onFinished: (id: number, message: string) => void;
   onReplaced: (item: ReviewItem) => void;
+  onChanged: (message: string) => void;
 }) {
   const r = item.receipt;
   const short = fundShortName(code);
@@ -244,13 +260,19 @@ function ReviewDetail({ item, code, canReview, canSetup, categories, refetchCate
     setBusy(true);
     setError(null);
     try {
-      if (edited) await resplit(parts);
-      await api.post(`/finance/${code}/expenses/receipts/${r.id}/approve`, { useOpenYear });
+      // The waiting lines shown: after a re-split, the ones the server now keeps.
+      let lineIds = waiting.map((l) => l.id);
+      if (edited) {
+        const saved = await resplit(parts);
+        lineIds = saved.receipt.lines.filter((l) => l.fundCode === code && l.status === 'WAITING').map((l) => l.id);
+      }
+      await api.post(`/finance/${code}/expenses/receipts/${r.id}/approve`, { useOpenYear, lineIds });
       setYearRefused(null);
       onFinished(r.id, `Approved the ${short} parts of ${r.shopperName ? `${r.shopperName}'s` : 'the'} ${r.storeName} receipt.`);
     } catch (e) {
       const message = errMsg(e);
-      if (isYearRefusal(message)) setYearRefused(message);
+      if (message === RECEIPT_CHANGED) onChanged(message);
+      else if (isYearRefusal(message)) setYearRefused(message);
       else setError(message);
     } finally {
       setBusy(false);
@@ -394,7 +416,9 @@ function ReviewDetail({ item, code, canReview, canSetup, categories, refetchCate
       )}
 
       {sendingBack && (
-        <SendBackDialog code={code} receipt={r} short={short} onClose={() => setSendingBack(false)}
+        <SendBackDialog code={code} receipt={r} short={short} lineIds={waiting.map((l) => l.id)}
+          onChanged={(message) => { setSendingBack(false); onChanged(message); }}
+          onClose={() => setSendingBack(false)}
           onSent={() => { setSendingBack(false); onFinished(r.id, `Sent the ${r.storeName} receipt back to ${r.shopperName ?? 'the shopper'}.`); }} />
       )}
     </article>
@@ -523,8 +547,9 @@ function FileViewer({ receipt: r }: { receipt: Receipt }) {
   );
 }
 
-function SendBackDialog({ code, receipt: r, short, onClose, onSent }: {
-  code: FundCode; receipt: Receipt; short: string; onClose: () => void; onSent: () => void;
+function SendBackDialog({ code, receipt: r, short, lineIds, onClose, onSent, onChanged }: {
+  code: FundCode; receipt: Receipt; short: string; lineIds: number[]; onClose: () => void; onSent: () => void;
+  onChanged: (message: string) => void;
 }) {
   const [reason, setReason] = useState('');
   const [wrongShare, setWrongShare] = useState(false);
@@ -541,10 +566,12 @@ function SendBackDialog({ code, receipt: r, short, onClose, onSent }: {
     setBusy(true);
     setError(null);
     try {
-      await api.post(`/finance/${code}/expenses/receipts/${r.id}/send-back`, { reason: reason.trim(), wrongShare });
+      await api.post(`/finance/${code}/expenses/receipts/${r.id}/send-back`, { reason: reason.trim(), wrongShare, lineIds });
       onSent();
     } catch (e) {
-      setError(errMsg(e));
+      const message = errMsg(e);
+      if (message === RECEIPT_CHANGED) { onChanged(message); return; }
+      setError(message);
       setBusy(false);
     }
   };

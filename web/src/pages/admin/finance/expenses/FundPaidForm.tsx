@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FundCode, todayIso } from '../../../../lib/finance';
 import {
-  ExpenseOptions, FundOptions, Part, Receipt, centsToAmount, dollars, emptyPart, partsTotal, receiptForm, sendForm, shrinkImage,
+  ExpenseOptions, FundOptions, Part, Receipt, centsToAmount, dollars, emptyPart, partsTotal, receiptForm, sendForm, shrinkImage, MAX_FILE_BYTES, FILE_TOO_LARGE,
   toCents, useFundOptions,
 } from '../../../../lib/expenses';
 import { errMsg } from '../../../../lib/webinars';
@@ -87,7 +87,10 @@ function Form({ code, options, older, onCancel, onSaved }: {
     setPreparing(true);
     try {
       const shrunk = await Promise.all(picked.map(shrinkImage));
-      setFiles((cur) => [...cur, ...shrunk]);
+      // Refused here rather than by the server, whose answer to an oversize upload is not readable.
+      const fits = shrunk.filter((f) => f.size <= MAX_FILE_BYTES);
+      if (fits.length < shrunk.length) setError(FILE_TOO_LARGE);
+      setFiles((cur) => [...cur, ...fits]);
     } finally {
       setPreparing(false);
     }
@@ -145,7 +148,7 @@ function Form({ code, options, older, onCancel, onSaved }: {
         </div>
         <div className="min-w-0">
           <label htmlFor="fp-date" className={label}>Bought on</label>
-          <input id="fp-date" type="date" className={`${field} mt-1`} value={purchasedOn} max={todayIso()} onChange={(e) => setPurchasedOn(e.target.value)} />
+          <input id="fp-date" type="date" className={`${field} mt-1`} value={purchasedOn} max={todayIso()} onChange={(e) => { setPurchasedOn(e.target.value); setYearRefused(null); }} />
         </div>
         <div className="min-w-0">
           <label htmlFor="fp-total" className={label}>Total paid</label>

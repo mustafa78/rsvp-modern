@@ -5,7 +5,7 @@ import { todayIso } from '../../lib/finance';
 import { errMsg } from '../../lib/webinars';
 import {
   ExpenseOptions, LINE_TEXT, LINE_TONE, Line, Part, Receipt, centsText, centsToAmount, emptyPart, fileUrl, isShopper,
-  lineFor, partsTotal, receiptForm, sendForm, shrinkImage, toCents, useExpenseOptions, useMine, useMyRoles, dollars,
+  lineFor, partsTotal, receiptForm, sendForm, shrinkImage, MAX_FILE_BYTES, FILE_TOO_LARGE, toCents, useExpenseOptions, useMine, useMyRoles, dollars,
 } from '../../lib/expenses';
 import { LockIcon, Notice, StatusPill, btn, card, dateText, field, label } from '../admin/finance/ui';
 import PartsEditor, { partsReady } from './PartsEditor';
@@ -114,7 +114,11 @@ function ReceiptForm({ options, receipt }: { options: ExpenseOptions; receipt: R
     setPreparing(true);
     try {
       const shrunk = await Promise.all(picked.map(shrinkImage));
-      const added = shrunk.map((file) => ({
+      // Refused here rather than by the server, whose answer to an oversize upload is not readable.
+      const fits = shrunk.filter((f) => f.size <= MAX_FILE_BYTES);
+      if (fits.length < shrunk.length) setFileError(FILE_TOO_LARGE);
+      if (fits.length === 0) return;
+      const added = fits.map((file) => ({
         key: nextKey.current++, file, preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : null,
       }));
       if (replace) {

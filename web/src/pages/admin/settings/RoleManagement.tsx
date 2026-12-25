@@ -9,6 +9,8 @@ type Role = {
   description: string | null;
   active: boolean;
   protectedRole: boolean;
+  /** Only the Super Admin gives, removes or changes it; holding it does not lock the account. */
+  grantRestricted: boolean;
   createdAt: string | null;
   updatedAt: string | null;
 };
@@ -31,6 +33,8 @@ export default function RoleManagement() {
     staleTime: 1000 * 60 * 5,
   });
   const isSuperAdmin = me?.roles?.includes('SUPER_ADMIN') ?? false;
+  // Roles this person may not edit, activate or deactivate: protected or grant-restricted ones, unless Super Admin.
+  const outOfReach = (r: Role) => !isSuperAdmin && (r.protectedRole || r.grantRestricted);
 
   const { data: roles, isLoading, isError, error: queryError } = useQuery<Role[]>({
     queryKey: ['roles'],
@@ -271,6 +275,9 @@ export default function RoleManagement() {
                       {role.protectedRole && (
                         <span className="ml-2 text-xs text-gray-500" title="Only the Super Admin can give, remove or change this role.">(Protected)</span>
                       )}
+                      {role.grantRestricted && !role.protectedRole && (
+                        <span className="ml-2 text-xs text-gray-500" title="Only the Super Admin can change this role.">(Super Admin assigns)</span>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-gray-600 text-sm">
                       {role.description || <span className="text-gray-400 italic">No description</span>}
@@ -283,7 +290,7 @@ export default function RoleManagement() {
                     </td>
                     <td className="py-3 px-4 text-center">
                       <div className="flex items-center justify-center gap-1">
-                        {role.protectedRole && !isSuperAdmin ? (
+                        {outOfReach(role) ? (
                           <span className="inline-flex p-1.5 text-gray-400" title="Only the Super Admin can change this role." aria-label="Only the Super Admin can change this role.">
                             <LockIcon />
                           </span>
@@ -292,7 +299,7 @@ export default function RoleManagement() {
                             <EditIcon />
                           </button>
                         )}
-                        {!isSystemRole(role.name) && !role.protectedRole && (
+                        {!isSystemRole(role.name) && !role.protectedRole && !outOfReach(role) && (
                           <button type="button" onClick={() => deactivateMutation.mutate(role.id)} className={iconAction('red')} title={`Deactivate role ${role.name}`} aria-label={`Deactivate role ${role.name}`} disabled={deactivateMutation.isPending}>
                             <BanIcon />
                           </button>
@@ -344,12 +351,20 @@ export default function RoleManagement() {
                     </td>
                     <td className="py-3 px-4 text-center">
                       <div className="flex items-center justify-center gap-1">
-                        <button type="button" onClick={() => startEdit(role)} className={iconAction()} title={`Edit role ${role.name}`} aria-label={`Edit role ${role.name}`}>
-                          <EditIcon />
-                        </button>
-                        <button type="button" onClick={() => activateMutation.mutate(role.id)} className={iconAction('green')} title={`Activate role ${role.name}`} aria-label={`Activate role ${role.name}`} disabled={activateMutation.isPending}>
-                          <CheckCircleIcon />
-                        </button>
+                        {outOfReach(role) ? (
+                          <span className="inline-flex p-1.5 text-gray-400" title="Only the Super Admin can change this role." aria-label="Only the Super Admin can change this role.">
+                              <LockIcon />
+                            </span>
+                        ) : (
+                          <>
+                            <button type="button" onClick={() => startEdit(role)} className={iconAction()} title={`Edit role ${role.name}`} aria-label={`Edit role ${role.name}`}>
+                              <EditIcon />
+                            </button>
+                            <button type="button" onClick={() => activateMutation.mutate(role.id)} className={iconAction('green')} title={`Activate role ${role.name}`} aria-label={`Activate role ${role.name}`} disabled={activateMutation.isPending}>
+                              <CheckCircleIcon />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>

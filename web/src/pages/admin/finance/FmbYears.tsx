@@ -24,6 +24,9 @@ export default function FmbYears({ code = 'FMB' }: { code?: FundCode }) {
   const [form, setForm] = useState<Form>(EMPTY);
   const [error, setError] = useState<string | null>(null);
   const [closing, setClosing] = useState<FinanceYear | null>(null);
+  // A refusal to close shows inside the dialog, not on the page under it.
+  const [closeError, setCloseError] = useState<string | null>(null);
+  const openClosing = (y: FinanceYear | null) => { setCloseError(null); setClosing(y); };
 
   const refresh = () => qc.invalidateQueries({ queryKey: ['finance-years', code] });
   const fail = (e: unknown) => setError(errMsg(e));
@@ -41,8 +44,8 @@ export default function FmbYears({ code = 'FMB' }: { code?: FundCode }) {
   });
   const setStatus = useMutation({
     mutationFn: async (v: { id: number; action: 'open' | 'close' }) => api.post(`/finance/${code}/years/${v.id}/${v.action}`, {}),
-    onSuccess: () => { setError(null); setClosing(null); refresh(); },
-    onError: fail,
+    onSuccess: () => { setError(null); openClosing(null); refresh(); },
+    onError: (e, v) => { if (v.action === 'close') setCloseError(errMsg(e)); else fail(e); },
   });
 
   const valid = form.label.trim() !== '' && form.startsOn !== '' && form.endsOn !== '' && form.endsOn > form.startsOn
@@ -99,7 +102,7 @@ export default function FmbYears({ code = 'FMB' }: { code?: FundCode }) {
                             </button>
                           )}
                           {y.status === 'OPEN' && (
-                            <button type="button" className={`${btn.secondary} px-3 py-1.5`} onClick={() => setClosing(y)}>Close</button>
+                            <button type="button" className={`${btn.secondary} px-3 py-1.5`} onClick={() => openClosing(y)}>Close</button>
                           )}
                         </div>
                       </td>
@@ -171,8 +174,9 @@ export default function FmbYears({ code = 'FMB' }: { code?: FundCode }) {
                 ? 'Nobody will be able to change takhmeen for this year while it is closed. You can reopen it later.'
                 : 'No receipt can be approved or paid into this year while it is closed. You can reopen it later.'}
             </p>
+            {closeError && <div className="mt-3" role="alert"><Notice tone="error">{closeError}</Notice></div>}
             <div className="mt-6 flex justify-end gap-2">
-              <button type="button" onClick={() => setClosing(null)} className={btn.secondary}>Cancel</button>
+              <button type="button" onClick={() => openClosing(null)} className={btn.secondary}>Cancel</button>
               <button type="button" onClick={() => setStatus.mutate({ id: closing.id, action: 'close' })} disabled={setStatus.isPending} className={btn.primary}>Close year</button>
             </div>
           </div>
