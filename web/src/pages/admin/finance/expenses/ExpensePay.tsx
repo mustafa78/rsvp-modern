@@ -188,6 +188,8 @@ function PayCard({ payee, code, canReview, onPaid, onRefused, onAct }: {
   const [reference, setReference] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  // The line whose receipt's approval is about to be undone.
+  const [undoing, setUndoing] = useState<Payee['lines'][number] | null>(null);
 
   // A refresh may drop lines (paid elsewhere): only lines still listed count.
   useEffect(() => {
@@ -216,6 +218,22 @@ function PayCard({ payee, code, canReview, onPaid, onRefused, onAct }: {
       onPaid(`Recorded a payment of ${dollars(payCents / 100)} to ${name}.`);
     } catch (e) {
       setConfirming(false);
+      onRefused(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Sends the receipt back to "To review", so it can be corrected, sent back to the shopper or withdrawn. */
+  const undo = async () => {
+    if (!undoing) return;
+    setBusy(true);
+    try {
+      await api.post(`/finance/${code}/expenses/receipts/${undoing.receiptId}/reopen`, {});
+      setUndoing(null);
+      onPaid(`The ${undoing.storeName ?? 'receipt'} of ${dateText(undoing.expenseDate)} is back under To review.`);
+    } catch (e) {
+      setUndoing(null);
       onRefused(errMsg(e));
     } finally {
       setBusy(false);
@@ -254,6 +272,7 @@ function PayCard({ payee, code, canReview, onPaid, onRefused, onAct }: {
               <th className={table.th}>For</th>
               <th className={table.th}>Category</th>
               <th className={`${table.th} text-right`}>Amount</th>
+              {canReview && <th className={`${table.th} text-right`}><span className="sr-only">Actions</span></th>}
             </tr>
           </thead>
           <tbody className={table.body}>
@@ -278,6 +297,15 @@ function PayCard({ payee, code, canReview, onPaid, onRefused, onAct }: {
                   {l.description && <div className="text-xs text-gray-500">{l.description}</div>}
                 </td>
                 <td className={`${table.td} text-right font-medium tabular-nums`}>{dollars(l.amount)}</td>
+                {canReview && (
+                  <td className={`${table.td} whitespace-nowrap text-right`}>
+                    <button type="button" className={`${btn.quiet} min-h-[44px]`}
+                      aria-label={`Undo the approval of ${l.storeName ?? 'the receipt'} of ${dateText(l.expenseDate)}`}
+                      onClick={() => { onAct(); setUndoing(l); }}>
+                      Undo approval
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -328,6 +356,13 @@ function PayCard({ payee, code, canReview, onPaid, onRefused, onAct }: {
           busy={busy} onConfirm={record} onCancel={() => setConfirming(false)}>
           {name}, by {METHOD_TEXT[method]} on {dateText(paidOn)}{reference.trim() ? ` (${reference.trim()})` : ''}, for{' '}
           {chosen.length} {chosen.length === 1 ? 'line' : 'lines'}. They will see these as paid.
+        </ConfirmDialog>
+      )}
+      {undoing && (
+        <ConfirmDialog title="Undo this approval?" confirmText="Undo approval"
+          busy={busy} onConfirm={undo} onCancel={() => setUndoing(null)}>
+          The {undoing.storeName ?? 'receipt'} of {dateText(undoing.expenseDate)} goes back under To review, with every {short} part
+          of it that is approved and not paid. From there you can correct it or send it back to {firstName(name)}.
         </ConfirmDialog>
       )}
     </article>

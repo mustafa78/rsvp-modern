@@ -125,14 +125,14 @@ export default function FmbYears({ code = 'FMB' }: { code?: FundCode }) {
             <div className={`grid grid-cols-1 gap-4 px-5 py-5 sm:grid-cols-2 sm:px-6 ${rates ? 'lg:grid-cols-5' : 'lg:grid-cols-3'}`}>
               <div>
                 <label className={label} htmlFor="year-label">Name</label>
-                <input id="year-label" className={`${field} mt-1.5`} value={form.label} onChange={set('label')} placeholder="1448-49H" maxLength={30} />
+                <input id="year-label" className={`${field} mt-1.5`} value={form.label} onChange={set('label')} placeholder={code === 'FMB' ? '1448-49H' : '1448H'} maxLength={30} />
               </div>
               <div>
-                <label className={label} htmlFor="year-starts">Starts <span className="font-normal text-gray-400">(1 Shawwal)</span></label>
+                <label className={label} htmlFor="year-starts">Starts <span className="font-normal text-gray-400">({code === 'FMB' ? '1 Shawwal' : '1 Moharram'})</span></label>
                 <input id="year-starts" type="date" className={`${field} mt-1.5`} value={form.startsOn} onChange={set('startsOn')} />
               </div>
               <div>
-                <label className={label} htmlFor="year-ends">Ends <span className="font-normal text-gray-400">(end of Ramadan)</span></label>
+                <label className={label} htmlFor="year-ends">Ends <span className="font-normal text-gray-400">({code === 'FMB' ? 'end of Ramadan' : 'end of Zilhaj'})</span></label>
                 <input id="year-ends" type="date" className={`${field} mt-1.5`} value={form.endsOn} onChange={set('endsOn')} />
               </div>
               {rates && <div>
@@ -190,7 +190,7 @@ export default function FmbYears({ code = 'FMB' }: { code?: FundCode }) {
       {body}
     </FinanceShell>
   ) : (
-    <ExpenseShell fund={fmb} title={`${short} years`} subtitle="Each year runs from 1 Shawwal to the end of Ramadan.">
+    <ExpenseShell fund={fmb} title={`${short} years`} subtitle="Each year runs from 1 Moharram to the end of Zilhaj.">
       {body}
     </ExpenseShell>
   );
