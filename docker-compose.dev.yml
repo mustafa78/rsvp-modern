@@ -28,6 +28,7 @@ services:
     volumes:
       - ./server:/home/gradle/project
       - gradle-cache:/home/gradle/.gradle        # speed up rebuilds
+      - receipts:/data/receipts                  # uploaded receipt files
     environment:
       SPRING_PROFILES_ACTIVE: dev
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-rsvp}
@@ -47,6 +48,7 @@ services:
       ZOOM_OAUTH_URL: ${ZOOM_OAUTH_URL:-https://zoom.us/oauth/token}
       ZOOM_BASE_URL: ${ZOOM_BASE_URL:-https://api.zoom.us}
       ZOOM_DEFAULT_HOST_NAME: ${ZOOM_DEFAULT_HOST_NAME:-FMB}
+      RECEIPTS_DIR: /data/receipts
     command: sh -lc "./gradlew bootRun --no-daemon"
     ports:
       - "127.0.0.1:8080:8080"               # this machine only
@@ -71,4 +73,5 @@ services:
 volumes:
   rsvp_pgdata_dev:
   gradle-cache:
+  receipts:
   web-node-modules:

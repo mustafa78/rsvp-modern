@@ -1,6 +1,6 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import { createBrowserRouter, RouterProvider } from 'react-router-dom'
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import App from './App'
 import EventsPage from './pages/EventsPage'
@@ -53,6 +53,14 @@ import FmbContributions from './pages/admin/finance/FmbContributions'
 import FmbSummary from './pages/admin/finance/FmbSummary'
 import FmbReminders from './pages/admin/finance/FmbReminders'
 import FmbChecks from './pages/admin/finance/FmbChecks'
+import { IncomeRoute } from './pages/admin/finance/FinanceShell'
+import ExpenseReview from './pages/admin/finance/expenses/ExpenseReview'
+import ExpensePay from './pages/admin/finance/expenses/ExpensePay'
+import ExpenseList from './pages/admin/finance/expenses/ExpenseList'
+import ExpenseCategories from './pages/admin/finance/expenses/ExpenseCategories'
+import MyExpenses from './pages/expenses/MyExpenses'
+import AddReceipt from './pages/expenses/AddReceipt'
+import TeamReceipts from './pages/expenses/TeamReceipts'
 import './styles/index.css'
 
 const router = createBrowserRouter([
@@ -71,6 +79,10 @@ const router = createBrowserRouter([
       { path: 'announcements', element: <AnnouncementsPage /> },
       { path: 'profile', element: <ProfilePage /> },
       { path: 'webinars', element: <WebinarsPage /> },
+      { path: 'expenses', element: <MyExpenses /> },
+      { path: 'expenses/new', element: <AddReceipt /> },
+      { path: 'expenses/:id/edit', element: <AddReceipt /> },
+      { path: 'expenses/team', element: <TeamReceipts /> },
       { path: 'j/:token', element: <MagicJoinPage /> },
       {
         path: 'admin',
@@ -103,15 +115,21 @@ const router = createBrowserRouter([
           { path: 'webinars/:id/attendees', element: <WebinarAttendees /> },
           { path: 'webinars/:id/report', element: <WebinarReport /> },
           { path: 'webinars/:id/edit', element: <CreateWebinar /> },
-          { path: 'finance/fmb', element: <FmbTakhmeenList /> },
-          { path: 'finance/fmb/entry', element: <FmbTakhmeenEntry /> },
-          { path: 'finance/fmb/years', element: <FmbYears /> },
-          { path: 'finance/fmb/import', element: <FmbImport /> },
-          { path: 'finance/fmb/family/:personId', element: <FmbFamilyAccount /> },
-          { path: 'finance/fmb/contributions', element: <FmbContributions /> },
-          { path: 'finance/fmb/summary', element: <FmbSummary /> },
-          { path: 'finance/fmb/reminders', element: <FmbReminders /> },
-          { path: 'finance/fmb/checks', element: <FmbChecks /> },
+          { path: 'finance/fmb', element: <IncomeRoute><FmbTakhmeenList /></IncomeRoute> },
+          { path: 'finance/fmb/entry', element: <IncomeRoute><FmbTakhmeenEntry /></IncomeRoute> },
+          { path: 'finance/fmb/years', element: <IncomeRoute><FmbYears /></IncomeRoute> },
+          { path: 'finance/fmb/import', element: <IncomeRoute><FmbImport /></IncomeRoute> },
+          { path: 'finance/fmb/family/:personId', element: <IncomeRoute><FmbFamilyAccount /></IncomeRoute> },
+          { path: 'finance/fmb/contributions', element: <IncomeRoute><FmbContributions /></IncomeRoute> },
+          { path: 'finance/fmb/summary', element: <IncomeRoute><FmbSummary /></IncomeRoute> },
+          { path: 'finance/fmb/reminders', element: <IncomeRoute><FmbReminders /></IncomeRoute> },
+          { path: 'finance/fmb/checks', element: <IncomeRoute><FmbChecks /></IncomeRoute> },
+          { path: 'finance/niyaz', element: <Navigate to="/admin/finance/niyaz/expenses" replace /> },
+          { path: 'finance/niyaz/years', element: <FmbYears code="NIYAZ" /> },
+          { path: 'finance/:fund/expenses', element: <ExpenseReview /> },
+          { path: 'finance/:fund/expenses/pay', element: <ExpensePay /> },
+          { path: 'finance/:fund/expenses/all', element: <ExpenseList /> },
+          { path: 'finance/:fund/expenses/categories', element: <ExpenseCategories /> },
         ],
       },
       { path: 'login', element: <Login /> },

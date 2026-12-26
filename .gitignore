@@ -27,3 +27,6 @@ rsvp-modern-session.md
 docs/role-training-guide.*
 docs/user-training-guide.html
 ssl/
+
+# Receipt files saved by a local backend run (app.receipts.dir defaults to ./data/receipts)
+server/data/receipts/

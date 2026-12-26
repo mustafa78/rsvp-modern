@@ -41,3 +41,4 @@ services:
 volumes:
   rsvp_pgdata_dev:
   gradle-cache:
+  receipts:

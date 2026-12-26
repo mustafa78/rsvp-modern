@@ -57,19 +57,25 @@ class EndpointAccessTest extends PostgresIntegrationTest {
   static final String SUPER_ADMIN = "SUPER_ADMIN";
   static final String FMB_TAKHMEEN = "FMB_TAKHMEEN";
   static final String FMB_TREASURER = "FMB_TREASURER";
+  static final String FMB_SECRETARY = "FMB_SECRETARY";
+  static final String NIYAZ_TREASURER = "NIYAZ_TREASURER";
+  static final String NIYAZ_SECRETARY = "NIYAZ_SECRETARY";
+  static final String SHOPPER = "SHOPPER";
 
   static final List<String> EVERY_IDENTITY =
       List.of(ANON, USER, SUPER, ADMIN, NIYAZ, THAALI, MENU, SHOPPING, DANA, WEBINAR,
-          SUPER_ADMIN, FMB_TAKHMEEN, FMB_TREASURER);
+          SUPER_ADMIN, FMB_TAKHMEEN, FMB_TREASURER, FMB_SECRETARY, NIYAZ_TREASURER, NIYAZ_SECRETARY, SHOPPER);
 
   /**
    * The rule table below is written in terms of the older roles. A Super Admin may do whatever an
-   * Admin may. A finance role by itself is an ordinary logged-in member everywhere outside finance.
+   * Admin may. A finance role, or the shopper role, by itself is an ordinary logged-in member
+   * everywhere outside the endpoints that name it.
    */
   static boolean isAllowed(Rule rule, String identity) {
     return switch (identity) {
       case SUPER_ADMIN -> rule.allowed().contains(ADMIN) || rule.allowed().contains(SUPER_ADMIN);
-      case FMB_TAKHMEEN, FMB_TREASURER -> rule.allowed().contains(USER) || rule.allowed().contains(identity);
+      case FMB_TAKHMEEN, FMB_TREASURER, FMB_SECRETARY, NIYAZ_TREASURER, NIYAZ_SECRETARY, SHOPPER ->
+          rule.allowed().contains(USER) || rule.allowed().contains(identity);
       default -> rule.allowed().contains(identity);
     };
   }
@@ -81,7 +87,8 @@ class EndpointAccessTest extends PostgresIntegrationTest {
   static final Set<String> STAFF = Set.of(ADMIN, NIYAZ, THAALI, MENU, SHOPPING, DANA, WEBINAR);
   static final Set<String> ADMIN_ONLY = Set.of(ADMIN);
   /** Finance: never ADMIN. What each finance role may do inside a department is tested in FinanceTest. */
-  static final Set<String> FINANCE = Set.of(SUPER_ADMIN, FMB_TAKHMEEN, FMB_TREASURER);
+  static final Set<String> FINANCE =
+      Set.of(SUPER_ADMIN, FMB_TAKHMEEN, FMB_TREASURER, FMB_SECRETARY, NIYAZ_TREASURER, NIYAZ_SECRETARY);
 
   record Rule(HttpMethod method, String path, Set<String> allowed) {}
 
@@ -259,6 +266,36 @@ class EndpointAccessTest extends PostgresIntegrationTest {
     post("/api/finance/999999/checks/999999/return", FINANCE);
     post("/api/finance/999999/checks/999999/reopen", FINANCE);
     post("/api/finance/999999/checks/999999/cancel", FINANCE);
+    get("/api/finance/999999/expense-categories", FINANCE);
+    post("/api/finance/999999/expense-categories", FINANCE);
+    put("/api/finance/999999/expense-categories/999999", FINANCE);
+    delete("/api/finance/999999/expense-categories/999999", FINANCE);
+    get("/api/finance/999999/expenses/review", FINANCE);
+    get("/api/finance/999999/expenses/receipts/999999", FINANCE);
+    put("/api/finance/999999/expenses/receipts/999999/lines", FINANCE);
+    post("/api/finance/999999/expenses/receipts/999999/approve", FINANCE);
+    post("/api/finance/999999/expenses/receipts/999999/send-back", FINANCE);
+    post("/api/finance/999999/expenses/receipts/999999/reopen", FINANCE);
+    get("/api/finance/999999/expenses/to-pay", FINANCE);
+    post("/api/finance/999999/expenses/payouts", FINANCE);
+    get("/api/finance/999999/expenses/payouts", FINANCE);
+    post("/api/finance/999999/expenses/payouts/999999/void", FINANCE);
+    post("/api/finance/999999/expenses/fund-paid", FINANCE);
+    get("/api/finance/999999/expenses", FINANCE);
+    get("/api/finance/999999/expenses/counts", FINANCE);
+    get("/api/finance/999999/expenses/options", FINANCE);
+
+    // ---- Expenses. The URL rule admits shoppers, the shopping lead and the Super Admin; each row
+    //      lists who gets through the service. 999999 is no receipt or file, so those get "not found".
+    get("/api/expenses/options", Set.of(SHOPPER, SUPER_ADMIN));
+    get("/api/expenses/mine", Set.of(SHOPPER, SUPER_ADMIN));
+    post("/api/expenses/receipts", Set.of(SHOPPER, SUPER_ADMIN));
+    put("/api/expenses/receipts/999999", Set.of(SHOPPER, SUPER_ADMIN));
+    delete("/api/expenses/receipts/999999", Set.of(SHOPPER, SUPER_ADMIN));
+    get("/api/expenses/team", Set.of(SHOPPING, SUPER_ADMIN));
+    // Any receipt file: the finance roles too, and the service decides which file each may see.
+    get("/api/expenses/files/999999", Set.of(SHOPPER, SHOPPING, SUPER_ADMIN,
+        FMB_TAKHMEEN, FMB_TREASURER, FMB_SECRETARY, NIYAZ_TREASURER, NIYAZ_SECRETARY));
 
     get("/api/admin/users", Set.of(ADMIN, NIYAZ)); // Niyaz coordinator picks a host from this list
     post("/api/admin/users", ADMIN_ONLY);

@@ -622,6 +622,28 @@ SPRING_DATASOURCE_USERNAME=rsvp SPRING_DATASOURCE_PASSWORD=rsvp \
 
 ---
 
+## Receipt files
+
+Receipt photos and PDFs uploaded with expenses are stored in the Docker volume `receipts`, mounted at `/data/receipts` in the `server` container (set by `RECEIPTS_DIR`). In production the full volume name is `rsvp-prod_receipts`. Only the file name and type are kept in the database, so the database alone is not a complete backup.
+
+`scripts/backup-prod-db.sh` now saves them too, as `backups/rsvp_prod_receipts_<timestamp>.tar.gz` next to each database dump. It uses `docker cp` from the running server container, so no extra image is pulled.
+
+Database dumps are kept for 30 days (`RETENTION_DAYS`), but receipts archives only for the 7 most recent days (`RECEIPTS_RETENTION_DAYS=7`). Each receipts archive is a full copy of every receipt ever uploaded, so 30 of them would soon fill the disk; a week of copies is enough to recover from a lost volume. A receipt file deleted more than a week ago cannot be brought back from these archives.
+
+Restore (the archive holds a top-level `receipts/` folder):
+
+```bash
+docker cp - rsvp-prod-server-1:/data < <(gunzip -c backups/rsvp_prod_receipts_YYYYMMDD_HHMMSS.tar.gz)
+```
+
+Restore the database from the dump taken at the same time, so every receipt row finds its file.
+
+Before deploying, check free disk space. `df -h /` must show at least 5 GB free.
+
+After this deploy only the Super Admin can give or remove the Shopping Coordinator role (migration V45). People who already hold it keep it, and Admins can still manage their accounts; Admins can no longer assign or remove the role.
+
+---
+
 ## Quick Reference
 
 ### URLs (Development)

@@ -42,6 +42,17 @@ public class WebSecurityConfig {
 	/** Everyone who works in the admin area. */
 	private static final String[] STAFF = { ADMIN, NIYAZ, THAALI, MENU, SHOPPING, DANA, WEBINAR };
 
+	private static final String SUPER_ADMIN = "SUPER_ADMIN";
+	private static final String SHOPPER = "SHOPPER";
+
+	/** Every fund's finance roles, and the Super Admin. Never ADMIN. */
+	private static final String[] FINANCE = { SUPER_ADMIN, "FMB_TAKHMEEN", "FMB_TREASURER", "FMB_SECRETARY",
+	    "NIYAZ_TREASURER", "NIYAZ_SECRETARY" };
+
+	/** Who may open a receipt file: the finance roles, plus the people who submit and oversee receipts. */
+	private static final String[] EXPENSE_FILES = { SUPER_ADMIN, "FMB_TAKHMEEN", "FMB_TREASURER", "FMB_SECRETARY",
+	    "NIYAZ_TREASURER", "NIYAZ_SECRETARY", SHOPPER, SHOPPING };
+
 	/**
 	 * Who may call what. This is the only place access is decided.
 	 *
@@ -141,7 +152,13 @@ public class WebSecurityConfig {
 	        //      A Super Admin also carries ROLE_ADMIN, so this rule must name SUPER_ADMIN, not ADMIN.
 	        //      The service then checks which department the caller belongs to (FinanceAccess).
 	        //      Add each new department's roles here.
-	        .requestMatchers("/api/finance/**").hasAnyRole("SUPER_ADMIN", "FMB_TAKHMEEN", "FMB_TREASURER")
+	        .requestMatchers("/api/finance/**").hasAnyRole(FINANCE)
+
+	        // ---- Expenses: never ADMIN. Shoppers and the shopping lead; the service narrows each
+	        //      endpoint further. A receipt file may also be opened by the fund's finance roles,
+	        //      and the service decides which file each may see.
+	        .requestMatchers("/api/expenses/files/**").hasAnyRole(EXPENSE_FILES)
+	        .requestMatchers("/api/expenses/**").hasAnyRole(SUPER_ADMIN, SHOPPER, SHOPPING)
 
 	        // ---- Everything else under /api is ADMIN only: users, roles, pickup zone changes,
 	        //      and any endpoint added later without a rule of its own.

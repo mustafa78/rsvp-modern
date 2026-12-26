@@ -1,4 +1,8 @@
 spring:
+  servlet:
+    multipart:
+      max-file-size: 6MB
+      max-request-size: 20MB
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/rsvp}
     username: ${SPRING_DATASOURCE_USERNAME:rsvp}
@@ -14,6 +18,8 @@ server:
   port: 8080
 
 app:
+  receipts:
+    dir: ${RECEIPTS_DIR:./data/receipts}
   frontend-url: ${FRONTEND_URL:http://localhost:5173}
   sendgrid:
     enabled: ${SENDGRID_ENABLED:false}

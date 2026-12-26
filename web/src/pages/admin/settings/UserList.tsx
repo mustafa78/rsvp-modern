@@ -54,6 +54,8 @@ type Role = {
   description: string | null;
   active: boolean;
   protectedRole: boolean;
+  /** Only the Super Admin gives or removes it, but holding it does not lock the account. */
+  grantRestricted: boolean;
 };
 
 // Format role name for display (e.g., NIYAZ_COORDINATOR -> Niyaz Coordinator)
@@ -193,6 +195,9 @@ export default function UserList() {
   });
   const isSuperAdmin = me?.roles?.includes('SUPER_ADMIN') ?? false;
   const pickableRoles = (availableRoles ?? []).filter((r) => isSuperAdmin || !r.protectedRole);
+  // A grant-restricted role (the Shopping Coordinator) stays on show for an Admin, but fixed as it is,
+  // and stays in the roles sent on save, so saving other changes never reads as removing it.
+  const fixedRoles = new Set(isSuperAdmin ? [] : (availableRoles ?? []).filter((r) => r.grantRestricted).map((r) => r.name));
 
   const createUserMutation = useMutation({
     mutationFn: async (data: FormData) => {
@@ -329,12 +334,13 @@ export default function UserList() {
       // Clear expiration when switching to Registered
       accountExpiresAt: newType === 'REGISTERED' ? '' : formData.accountExpiresAt,
       // Reset roles to just USER for Student/Mehmaan
-      roles: newType === 'REGISTERED' ? formData.roles : ['USER'],
+      roles: newType === 'REGISTERED' ? formData.roles : ['USER', ...formData.roles.filter((r) => fixedRoles.has(r))],
     });
   };
 
   const toggleRole = (role: string) => {
     if (role === 'USER') return; // USER role is required
+    if (fixedRoles.has(role)) return; // Only the Super Admin can change it
     if (formData.roles.includes(role)) {
       setFormData({ ...formData, roles: formData.roles.filter((r) => r !== role) });
     } else {
@@ -717,18 +723,27 @@ export default function UserList() {
                           key={role.name}
                           type="button"
                           onClick={() => toggleRole(role.name)}
-                          disabled={role.name === 'USER'}
+                          disabled={role.name === 'USER' || fixedRoles.has(role.name)}
+                          aria-pressed={formData.roles.includes(role.name)}
                           className={`px-3 py-1 rounded-full text-sm border transition-colors ${
                             formData.roles.includes(role.name)
                               ? 'bg-blue-600 text-white border-blue-600'
                               : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
-                          } ${role.name === 'USER' ? 'opacity-75 cursor-not-allowed' : ''}`}
-                          title={role.name === 'USER' ? 'User role is required' : role.description || ''}
+                          } ${role.name === 'USER' || fixedRoles.has(role.name) ? 'opacity-75 cursor-not-allowed' : ''}`}
+                          title={role.name === 'USER' ? 'User role is required'
+                            : fixedRoles.has(role.name) ? 'Only the Super Admin can change this role.' : role.description || ''}
                         >
+                          {fixedRoles.has(role.name) && <span aria-hidden="true" className="mr-1 inline-flex h-3.5 w-3.5 align-[-2px] [&>svg]:h-3.5 [&>svg]:w-3.5"><LockIcon /></span>}
                           {formatRoleName(role.name)}
                         </button>
                       ))}
                     </div>
+                    {fixedRoles.size > 0 && pickableRoles.some((r) => fixedRoles.has(r.name)) && (
+                      <p className="text-xs text-gray-500 mt-1">
+                        {pickableRoles.filter((r) => fixedRoles.has(r.name)).map((r) => formatRoleName(r.name)).join(', ')}:{' '}
+                        Only the Super Admin can change this role.
+                      </p>
+                    )}
                     <p className="text-xs text-gray-500 mt-1">User role is required and cannot be removed</p>
                     {!isSuperAdmin && (
                       <p className="text-xs text-gray-500 mt-1">Admin and finance roles can only be given by the Super Admin.</p>
