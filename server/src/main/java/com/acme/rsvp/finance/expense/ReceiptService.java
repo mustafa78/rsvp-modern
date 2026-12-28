@@ -274,12 +274,13 @@ public class ReceiptService {
     List<Part> parts = parts(req.parts(), h.purchasedOn());
     requireAddsUp(parts, h.total());
     List<MultipartFile> newFiles = present(uploads);
-    requireFileCount(newFiles.size());
+    String noFileReason = requireFiles(newFiles.size(), req.noFileReason());
 
     List<ReceiptFile> saved = saveFiles(newFiles);
     Receipt r = new Receipt();
     r.setSubmittedBy(actor.getId());
     apply(r, h, req);
+    r.setNoFileReason(noFileReason);
     receipts.save(r);
     attach(r, saved);
     addLines(r, actor.getId(), parts);
@@ -311,6 +312,7 @@ public class ReceiptService {
     List<ExpenseLine> replaced;
     List<MultipartFile> newFiles = List.of();
     List<ReceiptFile> removed = List.of();
+    String noFileReason = null;
     if (locked) {
       parts = parts(req.parts(), r.getPurchasedOn());
       BigDecimal kept = current.stream().filter(l -> l.getStatus() != Status.SENT_BACK)
@@ -330,7 +332,7 @@ public class ReceiptService {
       h = header(req);
       parts = parts(req.parts(), h.purchasedOn());
       requireAddsUp(parts, h.total());
-      requireFileCount(keepIds.size() + newFiles.size());
+      noFileReason = requireFiles(keepIds.size() + newFiles.size(), req.noFileReason());
       replaced = current;
       removed = existing.stream().filter(f -> !keepIds.contains(f.getId())).toList();
     }
@@ -341,6 +343,7 @@ public class ReceiptService {
       r.setNote(blankToNull(req.note()));
     } else {
       apply(r, h, req);
+      r.setNoFileReason(noFileReason);
     }
     r.setUpdatedAt(OffsetDateTime.now());
     receipts.save(r);
@@ -458,7 +461,7 @@ public class ReceiptService {
       out.add(new ReceiptDto(r.getId(), r.getSubmittedBy(),
           shopper == null ? null : shopper.getFirstName() + " " + shopper.getLastName(),
           r.getStoreName(), r.getPurchasedOn(), r.getTotal(), r.getNote(), r.isNoRepayment(), r.isFundPaid(),
-          locked(ls), lineDtos, fileDtos, r.getCreatedAt().toInstant()));
+          locked(ls), lineDtos, fileDtos, r.getCreatedAt().toInstant(), r.getNoFileReason()));
     }
     return out;
   }
@@ -550,9 +553,18 @@ public class ReceiptService {
     }
   }
 
-  private static void requireFileCount(int count) {
-    if (count == 0) throw new IllegalArgumentException("Add a photo or PDF of the receipt.");
+  /**
+   * A receipt needs a photo or PDF, or the reason it has none. Returns the reason to keep: the one
+   * given when there is no file, null when there is one (a reason left over from before is dropped).
+   */
+  private static String requireFiles(int count, String noFileReason) {
     if (count > MAX_FILES) throw new IllegalArgumentException("A receipt can have at most 3 files.");
+    if (count > 0) return null;
+    String reason = blankToNull(noFileReason);
+    if (reason == null) {
+      throw new IllegalArgumentException("Add a photo or PDF of the receipt, or say why there is none.");
+    }
+    return reason;
   }
 
   /** At scale 2. More than two decimals is refused, never rounded; so is more than NUMERIC(10,2) holds. */

@@ -163,6 +163,40 @@ class ReceiptSubmitTest extends PostgresIntegrationTest {
     entityManager.clear();
   }
 
+  private static String withReason(String receiptJson, String reason) {
+    return receiptJson.substring(0, receiptJson.length() - 1) + ",\"noFileReason\":\"" + reason + "\"}";
+  }
+
+  @Test
+  void aReceiptWithNoPhotoNeedsAReason() throws Exception {
+    Person shopper = who("SHOPPER");
+    String body = receipt("25.00", part("FMB", null, category("FMB", "Groceries"), null, "25.00"));
+
+    MockHttpServletResponse refused = submit(shopper, body);
+    assertThat(refused.getStatus()).isEqualTo(400);
+    assertThat(refused.getContentAsString()).contains("or say why there is none");
+    assertThat(submit(shopper, withReason(body, "   ")).getStatus()).isEqualTo(400);
+
+    JsonNode dto = ok(submit(shopper, withReason(body, "Cash salaam, no receipt given")));
+    assertThat(dto.get("files")).isEmpty();
+    assertThat(dto.get("noFileReason").asText()).isEqualTo("Cash salaam, no receipt given");
+    long id = dto.get("id").asLong();
+
+    // Adding a photo later drops the reason; taking the photo away again needs a reason again.
+    JsonNode withPhoto = ok(send(HttpMethod.PUT, "/receipts/" + id, shopper, body, JPEG));
+    assertThat(withPhoto.get("files")).hasSize(1);
+    assertThat(withPhoto.get("noFileReason").isNull()).isTrue();
+    String none = body.substring(0, body.length() - 1) + ",\"keepFileIds\":[]}";
+    assertThat(send(HttpMethod.PUT, "/receipts/" + id, shopper, none).getStatus()).isEqualTo(400);
+    JsonNode again = ok(send(HttpMethod.PUT, "/receipts/" + id, shopper, withReason(none, "Lost it")));
+    assertThat(again.get("files")).isEmpty();
+    assertThat(again.get("noFileReason").asText()).isEqualTo("Lost it");
+
+    // A reason sent along with a photo is not kept.
+    JsonNode both = ok(submit(shopper, withReason(body, "Not needed"), JPEG));
+    assertThat(both.get("noFileReason").isNull()).isTrue();
+  }
+
   private long fileId(JsonNode receipt) {
     return receipt.get("files").get(0).get("id").asLong();
   }

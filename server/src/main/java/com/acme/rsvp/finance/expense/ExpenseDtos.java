@@ -33,10 +33,12 @@ public final class ExpenseDtos {
   /**
    * A new receipt, or the fixed version of one. A store comes from `storeId` or a typed `storeName`.
    * `keepFileIds` (on a change) names the files already on the receipt to keep; null keeps them all.
+   * `noFileReason`: why there is no photo or PDF; required when the receipt has none, ignored otherwise.
    */
   public record SaveReceiptRequest(Long storeId, @Size(max = 100) String storeName, @NotNull LocalDate purchasedOn,
       @NotNull BigDecimal total, @Size(max = 500) String note, boolean noRepayment,
-      @NotEmpty List<@Valid PartRequest> parts, List<Long> keepFileIds) {}
+      @NotEmpty List<@Valid PartRequest> parts, List<Long> keepFileIds,
+      @Size(max = 300) String noFileReason) {}
 
   /** `paidOn`: the payout's date once the line is PAID. */
   public record LineDto(Long id, String fundCode, String fundName, Long eventId, String eventLabel,
@@ -45,10 +47,13 @@ public final class ExpenseDtos {
 
   public record FileDto(Long id, String contentType, long sizeBytes) {}
 
-  /** `locked`: a line is APPROVED, SETTLED or PAID, so only sent-back parts may change. */
+  /**
+   * `locked`: a line is APPROVED, SETTLED or PAID, so only sent-back parts may change.
+   * `noFileReason`: why it has no photo or PDF, when it has none and the submitter said why.
+   */
   public record ReceiptDto(Long id, Long shopperId, String shopperName, String storeName, LocalDate purchasedOn,
       BigDecimal total, String note, boolean noRepayment, boolean fundPaid, boolean locked,
-      List<LineDto> lines, List<FileDto> files, Instant createdAt) {}
+      List<LineDto> lines, List<FileDto> files, Instant createdAt, String noFileReason) {}
 
   /** A shopper's own receipts. `open`: any line not yet PAID or SETTLED. `waiting`/`approved`: owed to them. */
   public record MineDto(BigDecimal waiting, BigDecimal approved, List<ReceiptDto> open, List<ReceiptDto> done) {}

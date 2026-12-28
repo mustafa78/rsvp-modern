@@ -493,8 +493,12 @@ class ExpensePayoutTest extends PostgresIntegrationTest {
         .containsExactlyInAnyOrder(groceries, old, waiting);
     assertThat(receiptIdsOf(ok(finance(treasurer, HttpMethod.GET, base + "?yearId=" + older.getId(), null))))
         .containsExactly(old);
+    // A waiting line counts in no year yet: it lists under the year its date falls in.
     assertThat(receiptIdsOf(ok(finance(treasurer, HttpMethod.GET, base + "?yearId=" + current.getId(), null))))
-        .containsExactly(groceries);
+        .containsExactlyInAnyOrder(groceries, waiting);
+    long niyazYear = year("NIYAZ", LocalDate.now().minusDays(10), LocalDate.now().plusDays(10),
+        FinanceYear.Status.OPEN).getId();
+    assertThat(finance(treasurer, HttpMethod.GET, base + "?yearId=" + niyazYear, null).getStatus()).isEqualTo(404);
     assertThat(receiptIdsOf(ok(finance(treasurer, HttpMethod.GET, base + "?status=WAITING", null))))
         .containsExactly(waiting);
     assertThat(receiptIdsOf(ok(finance(treasurer, HttpMethod.GET, base + "?categoryId=" + other, null))))

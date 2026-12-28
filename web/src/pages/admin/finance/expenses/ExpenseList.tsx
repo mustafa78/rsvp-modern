@@ -6,6 +6,7 @@ import { useFund } from '../../../../lib/finance';
 import { ExpenseCategory, ExpenseRow, LINE_TEXT, LINE_TONE, LineStatus, dollars } from '../../../../lib/expenses';
 import { errMsg } from '../../../../lib/webinars';
 import { DownloadIcon, Notice, SearchIcon, StatusPill, btn, dateText, field, label, table } from '../ui';
+import { FundReceiptView } from '../../../expenses/ReceiptView';
 import ExpenseShell, { FinanceLocked, fundShortName, useRouteFund } from './ExpenseShell';
 
 type Fund = ReturnType<typeof useFund>;
@@ -34,6 +35,7 @@ function ListBody({ fund }: { fund: Fund }) {
   const [categoryId, setCategoryId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
+  const [viewing, setViewing] = useState<number | null>(null);
 
   // The search goes to the server once typing pauses.
   useEffect(() => {
@@ -152,17 +154,29 @@ function ListBody({ fund }: { fund: Fund }) {
                   <tr><td colSpan={7} className={table.empty}><span aria-busy="true">Loading…</span></td></tr>
                 )}
                 {!rows.isLoading && list.length === 0 && (
-                  <tr><td colSpan={7} className={table.empty}>No expenses match.</td></tr>
+                  <tr><td colSpan={7} className={table.empty}>
+                    {yearId ? `No expenses match in ${yearLabel}.` : 'No expenses match.'}
+                    {yearId && (
+                      <button type="button" className={`${btn.quiet} ml-2 min-h-[44px]`} onClick={() => setAllYears(true)}>
+                        Look in all years
+                      </button>
+                    )}
+                  </td></tr>
                 )}
                 {list.map((r) => (
-                  <tr key={r.lineId} className={table.row}>
+                  <tr key={r.lineId} className={`${table.row} cursor-pointer`} onClick={() => setViewing(r.receiptId)}>
                     <td className={`${table.td} whitespace-nowrap tabular-nums`}>{dateText(r.expenseDate)}</td>
                     <td className={table.td}>
                       <div className="font-medium text-gray-900">{shopperText(r)}</div>
                       {r.noRepayment && <Tag>Contribution</Tag>}
                       {r.fundPaid && <Tag>Paid from the fund</Tag>}
                     </td>
-                    <td className={table.td}>{r.storeName ?? ''}</td>
+                    <td className={table.td}>
+                      <button type="button" onClick={(e) => { e.stopPropagation(); setViewing(r.receiptId); }}
+                        className="rounded text-left font-medium text-purple-700 hover:text-purple-900 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-600">
+                        {r.storeName ?? 'Receipt'}<span className="sr-only">: view the whole receipt</span>
+                      </button>
+                    </td>
                     <td className={table.td}>{forText(r)}</td>
                     <td className={table.td}>
                       {r.categoryName ?? ''}
@@ -191,6 +205,7 @@ function ListBody({ fund }: { fund: Fund }) {
           </div>
         </div>
       )}
+      {viewing !== null && <FundReceiptView code={code} receiptId={viewing} onClose={() => setViewing(null)} />}
     </div>
   );
 }

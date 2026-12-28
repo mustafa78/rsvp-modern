@@ -87,6 +87,9 @@ function ReceiptForm({ options, receipt }: { options: ExpenseOptions; receipt: R
     receipt ? (fixLocked ? sentBack : receipt.lines).map(toPart) : [emptyPart()]);
   const [keepIds, setKeepIds] = useState<number[]>(receipt?.files.map((f) => f.id) ?? []);
   const [newFiles, setNewFiles] = useState<NewFile[]>([]);
+  // Nothing to photograph (cash salaam, ikraam): the reason stands in for the photo.
+  const [noFile, setNoFile] = useState(!!receipt && receipt.files.length === 0);
+  const [noFileReason, setNoFileReason] = useState(receipt?.noFileReason ?? '');
   const [preparing, setPreparing] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -103,7 +106,7 @@ function ReceiptForm({ options, receipt }: { options: ExpenseOptions; receipt: R
   const storeOk = storeChoice !== '' && (storeChoice !== ANOTHER || storeTyped.trim() !== '');
   const addsUp = toCents(partsTarget) !== null && partsTotal(parts) === toCents(partsTarget);
   const ready = partsReady(parts, options) && addsUp && !preparing && (fixLocked || (
-    fileCount > 0 && totalCents !== null && totalCents > 0 && storeOk && purchasedOn !== '' && purchasedOn <= todayIso()));
+    (fileCount > 0 || (noFile && noFileReason.trim() !== '')) && totalCents !== null && totalCents > 0 && storeOk && purchasedOn !== '' && purchasedOn <= todayIso()));
 
   const addFiles = async (list: FileList | null, replace: boolean) => {
     if (!list || list.length === 0) return;
@@ -163,6 +166,7 @@ function ReceiptForm({ options, receipt }: { options: ExpenseOptions; receipt: R
           description: p.description.trim() || null, amount: centsToAmount(toCents(p.amount) ?? 0),
         })),
         keepFileIds: receipt ? keepIds : null,
+        noFileReason: fileCount === 0 && noFile ? noFileReason.trim() : null,
       };
       const body = receiptForm(data, newFiles.map((f) => f.file));
       return receipt
@@ -202,7 +206,8 @@ function ReceiptForm({ options, receipt }: { options: ExpenseOptions; receipt: R
       ) : (
         <>
           <FilesCard receipt={receipt} keepIds={keepIds} setKeepIds={setKeepIds} newFiles={newFiles} removeNew={removeNew}
-            addFiles={addFiles} preparing={preparing} error={fileError} />
+            addFiles={addFiles} preparing={preparing} error={fileError}
+            noFile={noFile} setNoFile={setNoFile} noFileReason={noFileReason} setNoFileReason={setNoFileReason} />
 
           <div className={`${card} space-y-4 p-4`}>
             <div>
@@ -308,7 +313,7 @@ function LockedSummary({ receipt: r, kept }: { receipt: Receipt; kept: Line[] })
   );
 }
 
-function FilesCard({ receipt, keepIds, setKeepIds, newFiles, removeNew, addFiles, preparing, error }: {
+function FilesCard({ receipt, keepIds, setKeepIds, newFiles, removeNew, addFiles, preparing, error, noFile, setNoFile, noFileReason, setNoFileReason }: {
   receipt: Receipt | null;
   keepIds: number[];
   setKeepIds: (ids: number[]) => void;
@@ -317,6 +322,10 @@ function FilesCard({ receipt, keepIds, setKeepIds, newFiles, removeNew, addFiles
   addFiles: (list: FileList | null, replace: boolean) => void;
   preparing: boolean;
   error: string | null;
+  noFile: boolean;
+  setNoFile: (v: boolean) => void;
+  noFileReason: string;
+  setNoFileReason: (v: string) => void;
 }) {
   const kept = receipt?.files.filter((f) => keepIds.includes(f.id)) ?? [];
   const count = kept.length + newFiles.length;
@@ -367,7 +376,27 @@ function FilesCard({ receipt, keepIds, setKeepIds, newFiles, removeNew, addFiles
       </div>
       {preparing && <p className="mt-2 text-sm text-gray-500" role="status">Preparing the photo…</p>}
       {error && <p className="mt-2 text-sm font-medium text-red-700" role="alert">{error}</p>}
-      <p className="mt-2 text-xs text-gray-500">Make sure the store and the total can be read.</p>
+      {count > 0 || !noFile
+        ? <p className="mt-2 text-xs text-gray-500">Make sure the store and the total can be read.</p>
+        : null}
+      {count === 0 && (noFile ? (
+        <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+          <label htmlFor="r-no-file" className="block text-sm font-medium text-amber-900">Why is there no receipt?</label>
+          <textarea id="r-no-file" rows={2} maxLength={300} value={noFileReason} onChange={(e) => setNoFileReason(e.target.value)}
+            placeholder="For example: cash salaam, no receipt is given"
+            className="mt-1 w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-base text-gray-900 placeholder:text-gray-400 focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100" />
+          <p className="mt-1 text-xs text-amber-900">The treasurer will see this in place of the photo.</p>
+          <button type="button" onClick={() => setNoFile(false)}
+            className="mt-1 inline-flex min-h-[44px] items-center rounded text-sm font-medium text-purple-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-600">
+            I have a receipt after all
+          </button>
+        </div>
+      ) : (
+        <button type="button" onClick={() => setNoFile(true)}
+          className="mt-1 inline-flex min-h-[44px] items-center rounded text-sm font-medium text-purple-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-600">
+          I have no receipt for this
+        </button>
+      ))}
     </section>
   );
 }

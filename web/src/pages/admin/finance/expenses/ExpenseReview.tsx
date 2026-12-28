@@ -8,6 +8,7 @@ import {
 } from '../../../../lib/expenses';
 import { errMsg } from '../../../../lib/webinars';
 import { Avatar, CheckIcon, MinusIcon, Notice, PlusIcon, StatusPill, btn, card, dateText, field, label } from '../ui';
+import { NoFile } from '../../../expenses/ReceiptView';
 import ExpenseShell, { FinanceLocked, fundShortName, useRouteFund } from './ExpenseShell';
 
 /** A receipt as one fund's treasurer sees it. `fundShare`: the sum of this fund's lines. */
@@ -515,7 +516,7 @@ function FileViewer({ receipt: r }: { receipt: Receipt }) {
   const [at, setAt] = useState(0);
   useEffect(() => setAt(0), [r.id]);
   const f = r.files[at] ?? null;
-  if (!f) return <div className="flex min-h-[12rem] items-center justify-center rounded-xl bg-gray-50 text-sm text-gray-500">No photo</div>;
+  if (!f) return <NoFile reason={r.noFileReason} />;
   const pdf = f.contentType === 'application/pdf';
   return (
     <section aria-label="Receipt photo" className="min-w-0">

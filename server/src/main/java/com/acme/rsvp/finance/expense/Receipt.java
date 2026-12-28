@@ -40,6 +40,9 @@ public class Receipt {
   /** Paid directly from the fund, recorded by the treasurer: nothing to repay. */
   @Column(name = "fund_paid", nullable = false)
   private boolean fundPaid;
+  /** Why the receipt has no photo or PDF. Null whenever it has one. */
+  @Column(name = "no_file_reason", length = 300)
+  private String noFileReason;
   @Column(name = "created_at", nullable = false)
   private OffsetDateTime createdAt = OffsetDateTime.now();
   @Column(name = "updated_at", nullable = false)
@@ -62,6 +65,8 @@ public class Receipt {
   public void setNoRepayment(boolean noRepayment) { this.noRepayment = noRepayment; }
   public boolean isFundPaid() { return fundPaid; }
   public void setFundPaid(boolean fundPaid) { this.fundPaid = fundPaid; }
+  public String getNoFileReason() { return noFileReason; }
+  public void setNoFileReason(String noFileReason) { this.noFileReason = noFileReason; }
   public OffsetDateTime getCreatedAt() { return createdAt; }
   public OffsetDateTime getUpdatedAt() { return updatedAt; }
   public void setUpdatedAt(OffsetDateTime updatedAt) { this.updatedAt = updatedAt; }

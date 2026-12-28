@@ -140,7 +140,8 @@ public class PayoutService {
   }
 
   /**
-   * The fund's expense lines, newest first. Every filter is optional; `q` matches the shopper's name,
+   * The fund's expense lines, newest first. A year lists what counts in it and what is waiting or
+   * sent back with a date inside it. Every filter is optional; `q` matches the shopper's name,
    * the store or the description, ignoring case.
    */
   @Transactional(readOnly = true)
@@ -154,7 +155,17 @@ public class PayoutService {
         throw new IllegalArgumentException("Choose a status from the list.");
       }
     }
-    List<ExpenseRowDto> rows = rows(lines.search(d.getId(), yearId, wanted, categoryId));
+    // Without a year the dates are not used; they only have to be dates.
+    LocalDate yearStart = LocalDate.EPOCH;
+    LocalDate yearEnd = LocalDate.EPOCH;
+    if (yearId != null) {
+      FinanceYear y = years.findById(yearId)
+          .filter(yr -> Objects.equals(yr.getDepartment().getId(), d.getId()))
+          .orElseThrow(() -> new NotFoundException("Year not found"));
+      yearStart = y.getStartsOn();
+      yearEnd = y.getEndsOn();
+    }
+    List<ExpenseRowDto> rows = rows(lines.search(d.getId(), yearId, yearStart, yearEnd, wanted, categoryId));
     String text = q == null || q.isBlank() ? null : q.trim().toLowerCase(Locale.ROOT);
     if (text == null) return rows;
     return rows.stream()

@@ -1,6 +1,7 @@
 package com.acme.rsvp.finance.expense;
 
 import java.util.Collection;
+import java.time.LocalDate;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -32,13 +33,19 @@ public interface ExpenseLineRepository extends JpaRepository<ExpenseLine, Long> 
   /** A fund's lines in one status, oldest expense first. */
   List<ExpenseLine> findByDepartmentIdAndStatusOrderByExpenseDateAscIdAsc(Long departmentId, Status status);
 
-  /** A fund's lines, newest expense first. A null filter matches every line. */
+  /**
+   * A fund's lines, newest expense first. A null filter matches every line. With a year: the lines
+   * counted in it, and the lines counted in no year yet (waiting or sent back) dated within
+   * `yearStart` to `yearEnd`, so a receipt does not vanish from the year's list until it is approved.
+   */
   @Query("select l from ExpenseLine l where l.departmentId = :departmentId "
-      + "and (:yearId is null or l.yearId = :yearId) "
+      + "and (:yearId is null or l.yearId = :yearId "
+      + "  or (l.yearId is null and l.expenseDate between :yearStart and :yearEnd)) "
       + "and (:status is null or l.status = :status) "
       + "and (:categoryId is null or l.categoryId = :categoryId) "
       + "order by l.expenseDate desc, l.id desc")
   List<ExpenseLine> search(@Param("departmentId") Long departmentId, @Param("yearId") Long yearId,
+      @Param("yearStart") LocalDate yearStart, @Param("yearEnd") LocalDate yearEnd,
       @Param("status") Status status, @Param("categoryId") Long categoryId);
 
   long countByYearIdAndStatus(Long yearId, Status status);

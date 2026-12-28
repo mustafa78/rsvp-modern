@@ -61,6 +61,8 @@ export type Receipt = {
   lines: Line[];
   files: ReceiptFile[];
   createdAt: string;
+  /** Why there is no photo or PDF, when there is none. */
+  noFileReason: string | null;
 };
 
 /** `open`: receipts with a part not yet paid or settled. `waiting`/`approved`: owed to the shopper. */
