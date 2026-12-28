@@ -184,7 +184,7 @@ export function CheckTable({ checks, yearId, canAct, showFamily = true, picked, 
   const q = yearId ? `?year=${yearId}` : '';
 
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="min-w-full text-sm">
         <thead className={table.head}>
           <tr>

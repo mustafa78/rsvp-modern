@@ -155,7 +155,7 @@ export default function FmbFamilyAccount() {
                   <h2 className="font-semibold text-gray-900">Fateha thaali and hoob</h2>
                   <Link to={`/admin/finance/fmb/contributions${q}`} className={btn.quiet}>See all</Link>
                 </div>
-                <div className="overflow-x-auto">
+                <div className="relative overflow-x-auto">
                   <table className="min-w-full text-sm">
                     <thead className={table.head}>
                       <tr>

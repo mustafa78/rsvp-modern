@@ -136,7 +136,7 @@ function ListBody({ fund }: { fund: Fund }) {
 
       {rows.error ? <Notice tone="error">{errMsg(rows.error)}</Notice> : (
         <div className={table.wrap}>
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead className={table.head}>
                 <tr>

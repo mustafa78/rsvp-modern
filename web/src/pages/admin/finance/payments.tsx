@@ -127,7 +127,7 @@ export function PaymentHistory({ payments, canVoid, showFor = true, onChanged }:
   const columns = (showFor ? 6 : 5) + (canVoid ? 1 : 0);
 
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="min-w-full text-sm">
         <thead className={table.head}>
           <tr>

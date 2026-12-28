@@ -61,7 +61,7 @@ export default function FmbYears({ code = 'FMB' }: { code?: FundCode }) {
           {error && <Notice tone="error">{error}</Notice>}
 
           <div className={table.wrap}>
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="min-w-full text-sm">
                 <thead className={table.head}>
                   <tr>

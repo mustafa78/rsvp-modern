@@ -255,7 +255,7 @@ function PayCard({ payee, code, canReview, onPaid, onRefused, onAct }: {
         </div>
       </header>
 
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="min-w-full text-sm">
           <thead className={table.head}>
             <tr>
@@ -401,7 +401,7 @@ function PayoutTable({ payouts, code, canVoid, onVoided, onRefused }: {
   };
 
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="min-w-full text-sm">
         <thead className={table.head}>
           <tr>
