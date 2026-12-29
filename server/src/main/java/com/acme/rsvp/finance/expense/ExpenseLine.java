@@ -22,9 +22,10 @@ public class ExpenseLine {
 
   /**
    * WAITING for the treasurer; APPROVED and owed to the payee; SENT_BACK to the shopper to fix;
-   * PAID by a payout; SETTLED: approved with nothing to repay (a contribution, or paid from the fund).
+   * PAID by a payout; SETTLED: approved with nothing to repay (a contribution, or paid from the fund);
+   * DECLINED: the treasurer did not approve it, so it is owed to nobody and counts in no year.
    */
-  public enum Status { WAITING, APPROVED, SENT_BACK, PAID, SETTLED }
+  public enum Status { WAITING, APPROVED, SENT_BACK, PAID, SETTLED, DECLINED }
 
   @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
   private Long id;
@@ -57,6 +58,8 @@ public class ExpenseLine {
   private LocalDate expenseDate;
   @Column(name = "sent_back_reason", length = 300)
   private String sentBackReason;
+  @Column(name = "declined_reason", length = 300)
+  private String declinedReason;
   @Column(name = "reviewed_by")
   private Long reviewedBy;
   @Column(name = "reviewed_at")
@@ -93,6 +96,8 @@ public class ExpenseLine {
   public void setExpenseDate(LocalDate expenseDate) { this.expenseDate = expenseDate; }
   public String getSentBackReason() { return sentBackReason; }
   public void setSentBackReason(String sentBackReason) { this.sentBackReason = sentBackReason; }
+  public String getDeclinedReason() { return declinedReason; }
+  public void setDeclinedReason(String declinedReason) { this.declinedReason = declinedReason; }
   public Long getReviewedBy() { return reviewedBy; }
   public void setReviewedBy(Long reviewedBy) { this.reviewedBy = reviewedBy; }
   public OffsetDateTime getReviewedAt() { return reviewedAt; }

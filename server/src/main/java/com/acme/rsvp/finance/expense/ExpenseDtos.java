@@ -40,20 +40,26 @@ public final class ExpenseDtos {
       @NotEmpty List<@Valid PartRequest> parts, List<Long> keepFileIds,
       @Size(max = 300) String noFileReason) {}
 
-  /** `paidOn`: the payout's date once the line is PAID. */
+  /** `paidOn`: the payout's date once the line is PAID. `declinedReason`: why a DECLINED line was not approved. */
   public record LineDto(Long id, String fundCode, String fundName, Long eventId, String eventLabel,
       boolean eventCancelled, Long categoryId, String categoryName, String description, BigDecimal amount,
-      String status, String sentBackReason, LocalDate paidOn) {}
+      String status, String sentBackReason, LocalDate paidOn, String declinedReason) {}
+
+  /** One part as the shopper claimed it, before a treasurer changed the split. `forLabel` null: the fund in general. */
+  public record ClaimLineDto(String fundCode, String fundName, String forLabel, String categoryName,
+      String description, BigDecimal amount) {}
 
   public record FileDto(Long id, String contentType, long sizeBytes) {}
 
   /**
    * `locked`: a line is APPROVED, SETTLED or PAID, so only sent-back parts may change.
    * `noFileReason`: why it has no photo or PDF, when it has none and the submitter said why.
+   * `shopperClaim`: the parts as the shopper claimed them, when a treasurer has since changed the split; else null.
    */
   public record ReceiptDto(Long id, Long shopperId, String shopperName, String storeName, LocalDate purchasedOn,
       BigDecimal total, String note, boolean noRepayment, boolean fundPaid, boolean locked,
-      List<LineDto> lines, List<FileDto> files, Instant createdAt, String noFileReason) {}
+      List<LineDto> lines, List<FileDto> files, Instant createdAt, String noFileReason,
+      List<ClaimLineDto> shopperClaim) {}
 
   /** A shopper's own receipts. `open`: any line not yet PAID or SETTLED. `waiting`/`approved`: owed to them. */
   public record MineDto(BigDecimal waiting, BigDecimal approved, List<ReceiptDto> open, List<ReceiptDto> done) {}
@@ -88,9 +94,13 @@ public final class ExpenseDtos {
   /**
    * `useOpenYear`: count the lines in the fund's open year when no open year covers their date.
    * `lineIds`: the fund's waiting lines the treasurer was shown; refused when they are no longer
-   * exactly the waiting lines.
+   * exactly the waiting lines. `adjustments`: lines approved for less than was claimed (0 approves
+   * none of it); the rest of each is not approved, for `declineReason`, required when there is any.
    */
-  public record ApproveRequest(boolean useOpenYear, @NotEmpty List<@NotNull Long> lineIds) {}
+  public record ApproveRequest(boolean useOpenYear, @NotEmpty List<@NotNull Long> lineIds,
+      List<@Valid @NotNull Adjustment> adjustments, @Size(max = 300) String declineReason) {}
+
+  public record Adjustment(@NotNull Long lineId, @NotNull BigDecimal approvedAmount) {}
 
   /**
    * `wrongShare`: the split between funds is wrong, so every part not yet paid goes back too.

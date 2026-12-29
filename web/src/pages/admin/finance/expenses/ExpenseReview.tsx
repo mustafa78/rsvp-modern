@@ -8,7 +8,7 @@ import {
 } from '../../../../lib/expenses';
 import { errMsg } from '../../../../lib/webinars';
 import { Avatar, CheckIcon, MinusIcon, Notice, PlusIcon, StatusPill, btn, card, dateText, field, label } from '../ui';
-import { NoFile } from '../../../expenses/ReceiptView';
+import { NoFile, OriginalClaim } from '../../../expenses/ReceiptView';
 import ExpenseShell, { FinanceLocked, fundShortName, useRouteFund } from './ExpenseShell';
 
 /** A receipt as one fund's treasurer sees it. `fundShare`: the sum of this fund's lines. */
@@ -198,6 +198,10 @@ function ReviewDetail({ item, code, canReview, canSetup, categories, refetchCate
   const [yearRefused, setYearRefused] = useState<string | null>(null);
   const [sendingBack, setSendingBack] = useState(false);
   const edited = !same(parts, baseline);
+  // Approving less than was claimed: what to approve of each part (by its key), and why not the rest.
+  const [partial, setPartial] = useState(false);
+  const [approveAmt, setApproveAmt] = useState<Record<number, string>>({});
+  const [declineReason, setDeclineReason] = useState('');
 
   // "For" offers this fund's recent events (a year of them after "An older event…"), and keeps any
   // event a part already names even when it is outside that list, so the row reads true.
@@ -267,9 +271,19 @@ function ReviewDetail({ item, code, canReview, canSetup, categories, refetchCate
         const saved = await resplit(parts);
         lineIds = saved.receipt.lines.filter((l) => l.fundCode === code && l.status === 'WAITING').map((l) => l.id);
       }
-      await api.post(`/finance/${code}/expenses/receipts/${r.id}/approve`, { useOpenYear, lineIds });
+      // The waiting lines are in the parts' order, so the nth part is the nth line.
+      const adjustments = approving
+        .map((a, n) => ({ lineId: lineIds[n], approvedAmount: centsToAmount(a.approved ?? a.claimed), less: (a.approved ?? a.claimed) < a.claimed }))
+        .filter((a) => a.less)
+        .map(({ lineId, approvedAmount }) => ({ lineId, approvedAmount }));
+      await api.post(`/finance/${code}/expenses/receipts/${r.id}/approve`, {
+        useOpenYear, lineIds, adjustments, declineReason: adjustments.length > 0 ? declineReason.trim() : null,
+      });
       setYearRefused(null);
-      onFinished(r.id, `Approved the ${short} parts of ${r.shopperName ? `${r.shopperName}'s` : 'the'} ${r.storeName} receipt.`);
+      const whose = `${r.shopperName ? `${r.shopperName}'s` : 'the'} ${r.storeName} receipt`;
+      onFinished(r.id, adjustments.length > 0
+        ? `Approved ${dollars(approvedCents / 100)} of ${whose}. ${dollars(declinedCents / 100)} was not approved.`
+        : `Approved the ${short} parts of ${whose}.`);
     } catch (e) {
       const message = errMsg(e);
       if (message === RECEIPT_CHANGED) onChanged(message);
@@ -306,6 +320,20 @@ function ReviewDetail({ item, code, canReview, canSetup, categories, refetchCate
   };
 
   const ready = problems.length === 0 && addsUp && waiting.length > 0;
+
+  // For each part: what was claimed and what the treasurer approves of it (all of it unless typed).
+  const approving = parts.map((p) => {
+    const claimed = toCents(p.amount) ?? 0;
+    const typed = partial ? approveAmt[p.key] : undefined;
+    const approved = typed === undefined ? claimed : toCents(typed);
+    return { key: p.key, claimed, approved, ok: approved !== null && approved >= 0 && approved <= claimed };
+  });
+  const approvedCents = approving.reduce((s, a) => s + (a.approved ?? 0), 0);
+  const declinedCents = approving.every((a) => a.ok) ? sumCents - approvedCents : 0;
+  const partialOk = approving.every((a) => a.ok) && (declinedCents === 0 || declineReason.trim() !== '');
+  const partLabel = (p: EditPart) =>
+    `${p.eventId === null ? `${short}, general` : events.find((e) => e.id === p.eventId)?.text ?? 'Event'} · ${
+      categories.find((c) => c.id === p.categoryId)?.name ?? 'Category'}`;
 
   return (
     <article className={`${card} overflow-hidden`} aria-label={`Receipt from ${r.storeName}`}>
@@ -374,6 +402,49 @@ function ReviewDetail({ item, code, canReview, canSetup, categories, refetchCate
             {canReview && problems.map((m) => <p key={m} className="text-sm text-amber-700">{m}</p>)}
             {canReview && eventsError && <p className="text-sm text-red-700" role="alert">{eventsError}</p>}
 
+            {canReview && waiting.length > 0 && ready && (partial ? (
+              <fieldset className="rounded-xl border border-amber-200 bg-amber-50 p-3">
+                <legend className="px-1 text-sm font-semibold text-amber-900">Approve a different amount</legend>
+                <p className="text-sm text-amber-900">Type what you approve of each part. The rest is not approved and is never repaid.</p>
+                <div className="mt-3 space-y-3">
+                  {parts.map((p, n) => (
+                    <div key={p.key} className="flex flex-wrap items-end justify-between gap-2">
+                      <label htmlFor={`ap-${r.id}-${p.key}`} className="min-w-0 flex-1 text-sm text-gray-800">
+                        <span className="block break-words font-medium">{partLabel(p)}</span>
+                        <span className="text-gray-600">Claimed {dollars(approving[n].claimed / 100)}</span>
+                      </label>
+                      <div className="relative w-32 flex-shrink-0">
+                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true">$</span>
+                        <input id={`ap-${r.id}-${p.key}`} inputMode="decimal" autoComplete="off" className={`${field} pl-7 text-right tabular-nums`}
+                          value={approveAmt[p.key] ?? p.amount} aria-invalid={!approving[n].ok}
+                          onChange={(e) => setApproveAmt((cur) => ({ ...cur, [p.key]: e.target.value }))} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {!approving.every((a) => a.ok) && (
+                  <p className="mt-2 text-sm font-medium text-red-700" role="alert">Approve from $0 up to what was claimed for each part.</p>
+                )}
+                {declinedCents > 0 && (
+                  <div className="mt-3">
+                    <label htmlFor={`ap-why-${r.id}`} className={label}>Why is {dollars(declinedCents / 100)} not approved?</label>
+                    <textarea id={`ap-why-${r.id}`} rows={2} maxLength={300} value={declineReason} onChange={(e) => setDeclineReason(e.target.value)}
+                      placeholder="The shopper will see this"
+                      className="mt-1 w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-base text-gray-900 placeholder:text-gray-400 focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100" />
+                  </div>
+                )}
+                <button type="button" className={`${btn.quiet} mt-2 min-h-[44px]`} onClick={() => { setPartial(false); setApproveAmt({}); }}>
+                  Approve it all instead
+                </button>
+              </fieldset>
+            ) : (
+              <button type="button" className={`${btn.quiet} min-h-[44px]`} onClick={() => setPartial(true)}>
+                Approve a different amount
+              </button>
+            ))}
+
+            {r.shopperClaim && <OriginalClaim claim={r.shopperClaim} name={r.shopperName} />}
+
             {r.note && (
               <div className="rounded-xl bg-gray-100 px-3 py-2 text-sm text-gray-700">
                 <span className="font-medium">Note from the shopper:</span> <span className="break-words">{r.note}</span>
@@ -405,8 +476,10 @@ function ReviewDetail({ item, code, canReview, canSetup, categories, refetchCate
           </button>
           <div className="flex flex-wrap items-center justify-end gap-3">
             <span className="text-xs text-gray-500">Approving moves you to the next receipt.</span>
-            <button type="button" className={`${btn.primary} min-h-[44px]`} disabled={busy || !ready} onClick={() => approve(false)}>
-              {busy ? 'Saving…' : `Approve ${short} parts · ${dollars(waitingCents / 100)}`}
+            <button type="button" className={`${btn.primary} min-h-[44px]`} disabled={busy || !ready || !partialOk} onClick={() => approve(false)}>
+              {busy ? 'Saving…' : declinedCents > 0
+                ? `Approve ${dollars(approvedCents / 100)} · not approving ${dollars(declinedCents / 100)}`
+                : `Approve ${short} parts · ${dollars(waitingCents / 100)}`}
             </button>
           </div>
         </footer>

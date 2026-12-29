@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
-import { LINE_TEXT, LINE_TONE, Receipt, dollars, fileUrl, lineFor } from '../../lib/expenses';
+import { ClaimLine, LINE_TEXT, LINE_TONE, Receipt, dollars, fileUrl, fundShort, lineFor } from '../../lib/expenses';
 import { errMsg } from '../../lib/webinars';
 import { Notice, StatusPill, btn, dateText } from '../admin/finance/ui';
 
@@ -48,6 +48,9 @@ export default function ReceiptView({ receipt: r, fundCode, onClose }: {
                       {l.status === 'SENT_BACK' && (
                         <div className="mt-1 break-words text-red-800">Sent back: {l.sentBackReason ?? 'no reason given'}</div>
                       )}
+                      {l.status === 'DECLINED' && (
+                        <div className="mt-1 break-words text-red-800">Not approved: {l.declinedReason ?? 'no reason given'}</div>
+                      )}
                       {l.status === 'PAID' && l.paidOn && <div className="text-xs text-gray-500">Paid on {dateText(l.paidOn)}</div>}
                     </div>
                     <div className="flex flex-shrink-0 flex-col items-end gap-1">
@@ -63,6 +66,8 @@ export default function ReceiptView({ receipt: r, fundCode, onClose }: {
           {r.note && (
             <p className="break-words text-sm text-gray-600"><span className="font-medium text-gray-700">Note:</span> {r.note}</p>
           )}
+
+          {r.shopperClaim && <OriginalClaim claim={r.shopperClaim} name={r.shopperName} />}
         </div>
 
         <Files receipt={r} />
@@ -85,6 +90,27 @@ export function FundReceiptView({ code, receiptId, onClose }: { code: string; re
         ? <Notice tone="error">{errMsg(q.error)}</Notice>
         : <div className="h-48 animate-pulse rounded-xl bg-gray-100" aria-busy="true" aria-label="Loading" />}
     </Frame>
+  );
+}
+
+/** What the shopper claimed, shown whenever a treasurer has changed the split, so the change hides nothing. */
+export function OriginalClaim({ claim, name }: { claim: ClaimLine[]; name: string | null }) {
+  return (
+    <section aria-label="The original claim" className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">
+      <div className="font-semibold">The treasurer changed how this is split</div>
+      <p className="mt-0.5 text-blue-900">{name ?? 'The shopper'} claimed it as:</p>
+      <ul className="mt-2 space-y-1">
+        {claim.map((c, i) => (
+          <li key={i} className="flex items-start justify-between gap-3">
+            <span className="min-w-0 break-words">
+              {c.forLabel ?? `${fundShort(c.fundCode, c.fundName)}, general`} · {c.categoryName ?? 'Category'}
+              {c.description ? ` · ${c.description}` : ''}
+            </span>
+            <span className="flex-shrink-0 font-medium tabular-nums">{dollars(c.amount)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

@@ -4,7 +4,7 @@ import { API_BASE, api } from '../api/client';
 // Shoppers' receipts: the shapes the /api/expenses endpoints send, and the small helpers the
 // receipt screens share. Money typed by a person is kept as text and added up in whole cents.
 
-export type LineStatus = 'WAITING' | 'APPROVED' | 'SENT_BACK' | 'PAID' | 'SETTLED';
+export type LineStatus = 'WAITING' | 'APPROVED' | 'SENT_BACK' | 'PAID' | 'SETTLED' | 'DECLINED';
 
 export const LINE_TEXT: Record<LineStatus, string> = {
   WAITING: 'Waiting',
@@ -12,6 +12,7 @@ export const LINE_TEXT: Record<LineStatus, string> = {
   SENT_BACK: 'Sent back',
   PAID: 'Paid',
   SETTLED: 'Approved, nothing to repay',
+  DECLINED: 'Not approved',
 };
 
 export const LINE_TONE: Record<LineStatus, 'amber' | 'green' | 'red' | 'gray'> = {
@@ -20,6 +21,7 @@ export const LINE_TONE: Record<LineStatus, 'amber' | 'green' | 'red' | 'gray'> =
   SENT_BACK: 'red',
   PAID: 'gray',
   SETTLED: 'gray',
+  DECLINED: 'red',
 };
 
 /** One part of a receipt being filled in. `amount` is what was typed, for example "12.30". */
@@ -42,6 +44,14 @@ export type Line = {
   status: LineStatus;
   sentBackReason: string | null;
   paidOn: string | null;
+  /** Why a part was not approved. */
+  declinedReason: string | null;
+};
+
+/** One part as the shopper claimed it, before a treasurer changed the split. */
+export type ClaimLine = {
+  fundCode: string | null; fundName: string | null; forLabel: string | null; categoryName: string | null;
+  description: string | null; amount: number;
 };
 
 export type ReceiptFile = { id: number; contentType: string; sizeBytes: number };
@@ -63,6 +73,8 @@ export type Receipt = {
   createdAt: string;
   /** Why there is no photo or PDF, when there is none. */
   noFileReason: string | null;
+  /** The parts as the shopper claimed them, when a treasurer has since changed the split; else null. */
+  shopperClaim: ClaimLine[] | null;
 };
 
 /** `open`: receipts with a part not yet paid or settled. `waiting`/`approved`: owed to the shopper. */

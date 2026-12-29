@@ -39,7 +39,11 @@ import com.acme.rsvp.finance.expense.ExpenseDtos.EventOption;
 import com.acme.rsvp.finance.expense.ExpenseDtos.FileDto;
 import com.acme.rsvp.finance.expense.ExpenseDtos.FundOption;
 import com.acme.rsvp.finance.expense.ExpenseDtos.FundOptionsDto;
+import com.acme.rsvp.finance.expense.ExpenseDtos.ClaimLineDto;
 import com.acme.rsvp.finance.expense.ExpenseDtos.FundPaidRequest;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.acme.rsvp.finance.expense.ExpenseDtos.LineDto;
 import com.acme.rsvp.finance.expense.ExpenseDtos.MineDto;
 import com.acme.rsvp.finance.expense.ExpenseDtos.OptionsDto;
@@ -77,8 +81,8 @@ public class ReceiptService {
 
   /** How a thaali or niyaz is named in lists, e.g. "Thaali · Sat, Dec 19". */
   private static final DateTimeFormatter LABEL_DATE = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US);
-  private static final Set<Status> LOCKING = Set.of(Status.APPROVED, Status.SETTLED, Status.PAID);
-  private static final Set<Status> FINISHED = Set.of(Status.PAID, Status.SETTLED);
+  private static final Set<Status> LOCKING = Set.of(Status.APPROVED, Status.SETTLED, Status.PAID, Status.DECLINED);
+  private static final Set<Status> FINISHED = Set.of(Status.PAID, Status.SETTLED, Status.DECLINED);
 
   /** The most NUMERIC(10,2) holds. */
   private static final BigDecimal MAX_AMOUNT = new BigDecimal("99999999.99");
@@ -107,12 +111,13 @@ public class ReceiptService {
   private final FinanceAccess access;
   private final ProtectedRoleGuard guard;
   private final FinanceAuditService audit;
+  private final ObjectMapper json;
 
   public ReceiptService(ReceiptRepository receipts, ReceiptFileRepository files, ExpenseLineRepository lines,
       PayoutRepository payouts, ExpenseCategoryRepository categoryRepo, ExpenseCategoryService categories,
       FinanceDepartmentRepository departments, EventRepository events, IngredientStoreRepository stores,
       PersonRepository persons, ReceiptFileStore fileStore, FinanceAccess access, ProtectedRoleGuard guard,
-      FinanceAuditService audit) {
+      FinanceAuditService audit, ObjectMapper json) {
     this.receipts = receipts;
     this.files = files;
     this.lines = lines;
@@ -127,6 +132,7 @@ public class ReceiptService {
     this.access = access;
     this.guard = guard;
     this.audit = audit;
+    this.json = json;
   }
 
   /* ---------------------------------------------------------------- reading */
@@ -344,6 +350,8 @@ public class ReceiptService {
     } else {
       apply(r, h, req);
       r.setNoFileReason(noFileReason);
+      // The shopper has restated the whole claim: this is now what they claim.
+      r.setShopperClaim(null);
     }
     r.setUpdatedAt(OffsetDateTime.now());
     receipts.save(r);
@@ -452,7 +460,7 @@ public class ReceiptService {
             l.getEventId(), e == null ? null : eventLabel(e), e != null && e.getStatus() == EventStatus.CANCELLED,
             l.getCategoryId(), c == null ? null : c.getName(), l.getDescription(), l.getAmount(),
             l.getStatus().name(), l.getSentBackReason(),
-            l.getStatus() == Status.PAID && p != null ? p.getPaidOn() : null);
+            l.getStatus() == Status.PAID && p != null ? p.getPaidOn() : null, l.getDeclinedReason());
       }).toList();
       List<FileDto> fileDtos = filesBy.getOrDefault(r.getId(), List.of()).stream()
           .map(f -> new FileDto(f.getId(), f.getContentType(), f.getSizeBytes()))
@@ -461,9 +469,32 @@ public class ReceiptService {
       out.add(new ReceiptDto(r.getId(), r.getSubmittedBy(),
           shopper == null ? null : shopper.getFirstName() + " " + shopper.getLastName(),
           r.getStoreName(), r.getPurchasedOn(), r.getTotal(), r.getNote(), r.isNoRepayment(), r.isFundPaid(),
-          locked(ls), lineDtos, fileDtos, r.getCreatedAt().toInstant(), r.getNoFileReason()));
+          locked(ls), lineDtos, fileDtos, r.getCreatedAt().toInstant(), r.getNoFileReason(),
+          readClaim(r.getShopperClaim())));
     }
     return out;
+  }
+
+  /** The parts of a receipt as a claim to keep, from the receipt as it reads now. */
+  String claimOf(ReceiptDto r) {
+    List<ClaimLineDto> claim = r.lines().stream()
+        .map(l -> new ClaimLineDto(l.fundCode(), l.fundName(), l.eventLabel(), l.categoryName(), l.description(),
+            l.amount()))
+        .toList();
+    try {
+      return json.writeValueAsString(claim);
+    } catch (JsonProcessingException e) {
+      throw new IllegalStateException("Could not keep the shopper's claim", e);
+    }
+  }
+
+  private List<ClaimLineDto> readClaim(String stored) {
+    if (stored == null) return null;
+    try {
+      return json.readValue(stored, new TypeReference<List<ClaimLineDto>>() {});
+    } catch (JsonProcessingException e) {
+      return null;
+    }
   }
 
   /* ---------------------------------------------------------------- helpers */

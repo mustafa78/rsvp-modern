@@ -46,6 +46,11 @@ export default function ReceiptCard({ receipt: r, showShopper = false, onWithdra
               {r.fundPaid ? 'Paid by the fund' : 'Your contribution'}
             </span>
           )}
+          {r.shopperClaim && (
+            <span className="ml-1.5 mt-1.5 inline-block rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-800 ring-1 ring-inset ring-blue-200 first:ml-0">
+              Split changed by the treasurer
+            </span>
+          )}
           {r.files.length === 0 && (
             <span className="ml-1.5 mt-1.5 inline-block rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200 first:ml-0">
               No receipt attached
@@ -85,6 +90,7 @@ export default function ReceiptCard({ receipt: r, showShopper = false, onWithdra
               </div>
               {l.description && <div className="break-words text-gray-500">{l.description}</div>}
               {l.status === 'PAID' && l.paidOn && <div className="text-xs text-gray-500">Paid on {dateText(l.paidOn)}</div>}
+              {l.status === 'DECLINED' && <div className="break-words text-red-800">Reason: {l.declinedReason ?? 'none given'}</div>}
             </div>
             <div className="flex-shrink-0 pt-0.5"><StatusPill tone={LINE_TONE[l.status]}>{LINE_TEXT[l.status]}</StatusPill></div>
           </li>

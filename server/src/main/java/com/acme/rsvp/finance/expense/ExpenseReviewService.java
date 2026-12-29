@@ -4,11 +4,14 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -119,6 +122,10 @@ public class ExpenseReviewService {
     ReceiptService.requireAddsUp(parts, sum(waiting));
 
     ReceiptDto before = receiptService.toDto(r);
+    // The first time a treasurer changes the split, what the shopper claimed is kept beside it.
+    if (r.getShopperClaim() == null && !r.isFundPaid() && !sameSplit(waiting, parts)) {
+      r.setShopperClaim(receiptService.claimOf(before));
+    }
     lines.deleteAll(waiting);
     lines.flush();
     receiptService.addLines(r, r.getSubmittedBy(), parts);
@@ -136,26 +143,50 @@ public class ExpenseReviewService {
     Receipt r = x.receipt();
     List<ExpenseLine> waiting = fundLines(d, x.lines(), Set.of(Status.WAITING));
     requireShown(waiting, req.lineIds());
+    Map<Long, BigDecimal> approvedFor = approvedAmounts(waiting, req);
+    String declineReason = req.declineReason() == null || req.declineReason().isBlank()
+        ? null : req.declineReason().trim();
+    if (!approvedFor.isEmpty() && declineReason == null) {
+      throw new IllegalArgumentException("Say why part of it is not approved.");
+    }
     lockLines(waiting);
     // The years last, locked, so none closes before this commits; a year closed meanwhile is not chosen.
     List<FinanceYear> open = lockOpenYears(d);
 
     ReceiptDto before = receiptService.toDto(r);
     Status to = r.isNoRepayment() || r.isFundPaid() ? Status.SETTLED : Status.APPROVED;
-    // Every line's year first, so a refusal leaves no line half changed.
-    List<Long> yearIds = waiting.stream()
-        .map(l -> yearFor(open, d, l.getExpenseDate(), req.useOpenYear()).getId()).toList();
+    // Every line's year first, so a refusal leaves no line half changed. A line approved for
+    // nothing counts in no year, so it needs none.
+    List<Long> yearIds = new ArrayList<>();
+    for (ExpenseLine l : waiting) {
+      boolean none = BigDecimal.ZERO.compareTo(approvedFor.getOrDefault(l.getId(), l.getAmount())) == 0;
+      yearIds.add(none ? null : yearFor(open, d, l.getExpenseDate(), req.useOpenYear()).getId());
+    }
     OffsetDateTime now = OffsetDateTime.now();
+    List<ExpenseLine> declined = new ArrayList<>();
     for (int i = 0; i < waiting.size(); i++) {
       ExpenseLine l = waiting.get(i);
-      l.setStatus(to);
-      l.setYearId(yearIds.get(i));
+      BigDecimal approved = approvedFor.get(l.getId());
       l.setSentBackReason(null);
       l.setReviewedBy(actor.getId());
       l.setReviewedAt(now);
       l.setUpdatedAt(now);
+      if (approved != null && approved.signum() == 0) {
+        l.setStatus(Status.DECLINED);
+        l.setDeclinedReason(declineReason);
+        l.setYearId(null);
+        continue;
+      }
+      if (approved != null) {
+        // The part not approved becomes its own line, so the receipt still adds up to its total.
+        declined.add(declinedPart(l, l.getAmount().subtract(approved), declineReason, actor, now));
+        l.setAmount(approved);
+      }
+      l.setStatus(to);
+      l.setYearId(yearIds.get(i));
     }
     lines.saveAll(waiting);
+    lines.saveAll(declined);
     return finish(d, r, "APPROVE", before, actor);
   }
 
@@ -177,7 +208,7 @@ public class ExpenseReviewService {
     requireShown(waiting, req.lineIds());
 
     List<ExpenseLine> changed = req.wrongShare()
-        ? x.lines().stream().filter(l -> l.getStatus() != Status.PAID).toList()
+        ? x.lines().stream().filter(l -> l.getStatus() != Status.PAID && l.getStatus() != Status.DECLINED).toList()
         : waiting;
     lockLines(changed);
     // A wrong share also takes back other funds' approved parts; a closed year keeps its own.
@@ -205,8 +236,8 @@ public class ExpenseReviewService {
   }
 
   /**
-   * Undoes this fund's approval: its APPROVED and SETTLED lines wait again and no longer count in a
-   * year. Paid lines stay paid. A receipt paid from the fund cannot be reopened, nor a line in a
+   * Undoes this fund's approval: its APPROVED, SETTLED and DECLINED lines wait again and no longer
+   * count in a year. Paid lines stay paid. A receipt paid from the fund cannot be reopened, nor a line in a
    * closed year.
    */
   public ReviewReceiptDto reopen(Person actor, String dept, Long id) {
@@ -216,7 +247,7 @@ public class ExpenseReviewService {
     if (r.isFundPaid()) {
       throw new ConflictException("This receipt was paid from the fund, so its approval cannot be undone.");
     }
-    List<ExpenseLine> approved = fundLines(d, x.lines(), Set.of(Status.APPROVED, Status.SETTLED));
+    List<ExpenseLine> approved = fundLines(d, x.lines(), Set.of(Status.APPROVED, Status.SETTLED, Status.DECLINED));
     if (approved.isEmpty()) return review(d, receiptService.toDto(r));
     lockLines(approved);
     requireOpenYears(approved, "This expense counts in a closed year, so its approval cannot be undone.");
@@ -225,6 +256,7 @@ public class ExpenseReviewService {
     OffsetDateTime now = OffsetDateTime.now();
     for (ExpenseLine l : approved) {
       l.setStatus(Status.WAITING);
+      l.setDeclinedReason(null);
       l.setYearId(null);
       l.setReviewedBy(null);
       l.setReviewedAt(null);
@@ -298,6 +330,61 @@ public class ExpenseReviewService {
   private static void requireShown(List<ExpenseLine> waiting, List<Long> shown) {
     Set<Long> now = waiting.stream().map(ExpenseLine::getId).collect(Collectors.toSet());
     if (waiting.isEmpty() || !now.equals(new HashSet<>(shown))) throw new ConflictException(CHANGED);
+  }
+
+  /**
+   * What the treasurer approves of each line they are reducing, by line id. A line approved in
+   * full is not in the map. Each amount is from zero up to, never above, what was claimed.
+   */
+  private static Map<Long, BigDecimal> approvedAmounts(List<ExpenseLine> waiting, ApproveRequest req) {
+    Map<Long, BigDecimal> out = new HashMap<>();
+    if (req.adjustments() == null) return out;
+    Map<Long, ExpenseLine> byId = waiting.stream().collect(Collectors.toMap(ExpenseLine::getId, l -> l));
+    for (ExpenseDtos.Adjustment a : req.adjustments()) {
+      ExpenseLine l = byId.get(a.lineId());
+      if (l == null) throw new ConflictException(CHANGED);
+      BigDecimal amount = a.approvedAmount();
+      if (amount.signum() < 0 || amount.stripTrailingZeros().scale() > 2) {
+        throw new IllegalArgumentException("An approved amount is zero or more, with at most two decimal places.");
+      }
+      if (amount.compareTo(l.getAmount()) > 0) {
+        throw new IllegalArgumentException("You cannot approve more than was claimed.");
+      }
+      if (amount.compareTo(l.getAmount()) < 0) out.put(l.getId(), amount.setScale(2));
+    }
+    return out;
+  }
+
+  /** A DECLINED line for the part of `from` that is not approved. */
+  private static ExpenseLine declinedPart(ExpenseLine from, BigDecimal amount, String reason, Person actor,
+      OffsetDateTime now) {
+    ExpenseLine l = new ExpenseLine();
+    l.setDepartmentId(from.getDepartmentId());
+    l.setReceiptId(from.getReceiptId());
+    l.setSource(from.getSource());
+    l.setEventId(from.getEventId());
+    l.setCategoryId(from.getCategoryId());
+    l.setDescription(from.getDescription());
+    l.setAmount(amount);
+    l.setStatus(Status.DECLINED);
+    l.setDeclinedReason(reason);
+    l.setPayeePersonId(from.getPayeePersonId());
+    l.setExpenseDate(from.getExpenseDate());
+    l.setReviewedBy(actor.getId());
+    l.setReviewedAt(now);
+    l.setUpdatedAt(now);
+    return l;
+  }
+
+  /** Whether the treasurer's parts are the waiting lines as they stand: same things, same amounts. */
+  private static boolean sameSplit(List<ExpenseLine> waiting, List<ReceiptService.Part> parts) {
+    List<String> now = waiting.stream()
+        .map(l -> l.getEventId() + "|" + l.getCategoryId() + "|" + l.getDescription() + "|" + l.getAmount().setScale(2))
+        .sorted().toList();
+    List<String> next = parts.stream()
+        .map(p -> p.eventId() + "|" + p.category().getId() + "|" + p.description() + "|" + p.amount().setScale(2))
+        .sorted().toList();
+    return now.equals(next);
   }
 
   /** Locks the lines (in id order) after their receipt and before any year. */

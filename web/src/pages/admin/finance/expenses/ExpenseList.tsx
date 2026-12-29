@@ -67,7 +67,9 @@ function ListBody({ fund }: { fund: Fund }) {
   });
 
   const list = rows.data ?? [];
-  const shownCents = list.reduce((s, r) => s + Math.round(r.amount * 100), 0);
+  // What was not approved is listed, but it is not an expense, so it is left out of the total.
+  const counted = list.filter((r) => r.status !== 'DECLINED');
+  const shownCents = counted.reduce((s, r) => s + Math.round(r.amount * 100), 0);
   const forText = (r: ExpenseRow) => r.eventLabel ?? `${short}, general`;
   const shopperText = (r: ExpenseRow) => (r.fundPaid ? '' : r.shopperName ?? '');
 
@@ -194,7 +196,8 @@ function ListBody({ fund }: { fund: Fund }) {
                 <tfoot className="border-t border-gray-200 bg-gray-50/80 text-sm">
                   <tr>
                     <td colSpan={5} className={`${table.td} font-medium text-gray-700`}>
-                      {list.length} {list.length === 1 ? 'expense' : 'expenses'}
+                      {counted.length} {counted.length === 1 ? 'expense' : 'expenses'}
+                      {counted.length < list.length && `, not counting ${list.length - counted.length} not approved`}
                     </td>
                     <td className={`${table.td} text-right font-semibold tabular-nums text-gray-900`}>{dollars(shownCents / 100)}</td>
                     <td />

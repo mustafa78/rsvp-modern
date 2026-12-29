@@ -43,6 +43,9 @@ public class Receipt {
   /** Why the receipt has no photo or PDF. Null whenever it has one. */
   @Column(name = "no_file_reason", length = 300)
   private String noFileReason;
+  /** What the shopper claimed, as JSON, kept from the first time a treasurer changed the split. */
+  @Column(name = "shopper_claim", columnDefinition = "text")
+  private String shopperClaim;
   @Column(name = "created_at", nullable = false)
   private OffsetDateTime createdAt = OffsetDateTime.now();
   @Column(name = "updated_at", nullable = false)
@@ -67,6 +70,8 @@ public class Receipt {
   public void setFundPaid(boolean fundPaid) { this.fundPaid = fundPaid; }
   public String getNoFileReason() { return noFileReason; }
   public void setNoFileReason(String noFileReason) { this.noFileReason = noFileReason; }
+  public String getShopperClaim() { return shopperClaim; }
+  public void setShopperClaim(String shopperClaim) { this.shopperClaim = shopperClaim; }
   public OffsetDateTime getCreatedAt() { return createdAt; }
   public OffsetDateTime getUpdatedAt() { return updatedAt; }
   public void setUpdatedAt(OffsetDateTime updatedAt) { this.updatedAt = updatedAt; }

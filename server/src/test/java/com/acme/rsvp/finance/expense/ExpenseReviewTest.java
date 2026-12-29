@@ -378,6 +378,111 @@ class ExpenseReviewTest extends PostgresIntegrationTest {
     assertThat(statuses(id)).hasSize(3);
   }
 
+  /** Approves the fund's waiting lines, the first for `approved` only, the rest in full. */
+  private MockHttpServletResponse approvePart(Person actor, String fund, long id, String approved, String reason)
+      throws Exception {
+    List<Long> ids = shown(id, fund);
+    return finance(actor, HttpMethod.POST, "/" + fund + "/expenses/receipts/" + id + "/approve",
+        "{\"useOpenYear\":false,\"lineIds\":" + json(ids) + ",\"adjustments\":[{\"lineId\":" + ids.get(0)
+            + ",\"approvedAmount\":" + approved + "}]"
+            + (reason == null ? "" : ",\"declineReason\":\"" + reason + "\"") + "}");
+  }
+
+  private List<String> fmbLines(long receiptId) {
+    return jdbc.queryForList("SELECT l.status || ' ' || l.amount || ' ' || coalesce(l.year_id::text, '-') || ' ' "
+        + "|| coalesce(l.declined_reason, '-') FROM finance_expense_lines l JOIN finance_departments d "
+        + "ON d.id = l.department_id WHERE l.receipt_id = ? AND d.code = 'FMB' ORDER BY l.status, l.amount",
+        String.class, receiptId);
+  }
+
+  @Test
+  void aTreasurerMayApproveLessThanWasClaimed() throws Exception {
+    FinanceYear y = openYear("FMB");
+    Person treasurer = who("FMB_TREASURER");
+    Person shopper = who("SHOPPER");
+    long id = submit(shopper, receipt("500.00", fmb(null, "500.00")));
+
+    MockHttpServletResponse noReason = approvePart(treasurer, "FMB", id, "450.00", null);
+    assertThat(noReason.getStatus()).isEqualTo(400);
+    assertThat(noReason.getContentAsString()).contains("Say why part of it is not approved.");
+    MockHttpServletResponse tooMuch = approvePart(treasurer, "FMB", id, "500.01", "x");
+    assertThat(tooMuch.getStatus()).isEqualTo(400);
+    assertThat(tooMuch.getContentAsString()).contains("You cannot approve more than was claimed.");
+    assertThat(approvePart(treasurer, "FMB", id, "-1", "x").getStatus()).isEqualTo(400);
+    assertThat(statuses(id)).containsExactly("WAITING");
+
+    JsonNode dto = ok(approvePart(treasurer, "FMB", id, "450.00", "Personal items on the bill"));
+    assertThat(fmbLines(id)).containsExactly("APPROVED 450.00 " + y.getId() + " -",
+        "DECLINED 50.00 - Personal items on the bill");
+    assertThat(dto.get("receipt").get("locked").asBoolean()).isTrue();
+    assertThat(dto.get("receipt").get("total").decimalValue()).isEqualByComparingTo("500.00");
+
+    // The shopper is owed only what was approved, sees why, and can no longer change or withdraw it.
+    JsonNode mine = ok(call(shopper, HttpMethod.GET, "/api/expenses/mine", null));
+    assertThat(mine.get("approved").decimalValue()).isEqualByComparingTo("450.00");
+    assertThat(mine.get("waiting").decimalValue()).isEqualByComparingTo("0");
+    List<String> reasons = new ArrayList<>();
+    mine.get("open").get(0).get("lines").forEach(l -> {
+      if ("DECLINED".equals(l.get("status").asText())) reasons.add(l.get("declinedReason").asText());
+    });
+    assertThat(reasons).containsExactly("Personal items on the bill");
+    assertThat(call(shopper, HttpMethod.DELETE, "/api/expenses/receipts/" + id, null).getStatus()).isEqualTo(409);
+
+    // Only the approved part is owed by the fund.
+    JsonNode toPay = ok(finance(treasurer, HttpMethod.GET, "/FMB/expenses/to-pay", null));
+    assertThat(toPay.get(0).get("total").decimalValue()).isEqualByComparingTo("450.00");
+
+    // Undoing the approval brings both parts back to be reviewed.
+    ok(finance(treasurer, HttpMethod.POST, "/FMB/expenses/receipts/" + id + "/reopen", "{}"));
+    assertThat(fmbLines(id)).containsExactly("WAITING 50.00 - -", "WAITING 450.00 - -");
+  }
+
+  @Test
+  void approvingNothingOfAPartNeedsNoYear_andLeavesTheOtherFundAlone() throws Exception {
+    Person treasurer = who("FMB_TREASURER");
+    long id = submit(who("SHOPPER"), receipt("70.00", fmb(null, "40.00"), niyaz("30.00")));
+
+    ok(approvePart(treasurer, "FMB", id, "0", "Not an FMB expense"));
+    assertThat(fmbLines(id)).containsExactly("DECLINED 40.00 - Not an FMB expense");
+    assertThat(status(id, "NIYAZ")).isEqualTo("WAITING");
+    assertThat(ok(finance(treasurer, HttpMethod.GET, "/FMB/expenses/to-pay", null))).isEmpty();
+  }
+
+  private static List<String> claimed(JsonNode claim) {
+    List<String> out = new ArrayList<>();
+    claim.forEach(c -> out.add(c.get("fundCode").asText() + " " + c.get("categoryName").asText() + " "
+        + c.get("amount").decimalValue().setScale(2)));
+    return out;
+  }
+
+  @Test
+  void theShoppersClaimIsKeptWhenATreasurerChangesTheSplit() throws Exception {
+    Person treasurer = who("FMB_TREASURER");
+    Person shopper = who("SHOPPER");
+    String body = receipt("142.30", fmb(null, "96.10"), niyaz("46.20"));
+    long id = submit(shopper, body);
+    String path = "/FMB/expenses/receipts/" + id + "/lines";
+
+    // Saving the same split changes nothing, so there is nothing to keep.
+    JsonNode same = ok(finance(treasurer, HttpMethod.PUT, path, parts(fmb(null, "96.10"))));
+    assertThat(same.get("receipt").get("shopperClaim").isNull()).isTrue();
+
+    JsonNode changed = ok(finance(treasurer, HttpMethod.PUT, path, parts(fmb(null, "60.00"), fmb(null, "36.10"))));
+    JsonNode claim = changed.get("receipt").get("shopperClaim");
+    assertThat(claimed(claim)).containsExactlyInAnyOrder("FMB Groceries 96.10", "NIYAZ Kitchen supplies 46.20");
+
+    // A second change still shows what the shopper claimed, not the first change.
+    JsonNode again = ok(finance(treasurer, HttpMethod.PUT, path, parts(fmb(null, "50.00"), fmb(null, "46.10"))));
+    assertThat(claimed(again.get("receipt").get("shopperClaim")))
+        .containsExactlyInAnyOrder("FMB Groceries 96.10", "NIYAZ Kitchen supplies 46.20");
+    JsonNode mine = ok(call(shopper, HttpMethod.GET, "/api/expenses/mine", null));
+    assertThat(mine.get("open").get(0).get("shopperClaim")).hasSize(2);
+
+    // When the shopper restates the receipt, that is the claim.
+    JsonNode restated = ok(shopperSends(HttpMethod.PUT, "/receipts/" + id, shopper, body));
+    assertThat(restated.get("shopperClaim").isNull()).isTrue();
+  }
+
   @Test
   void sendBackNeedsAReason_andTheShopperFixesAndResubmits() throws Exception {
     Person shopper = who("SHOPPER");

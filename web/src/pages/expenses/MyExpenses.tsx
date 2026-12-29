@@ -73,14 +73,14 @@ export default function MyExpenses() {
       <div className="[&>div]:flex [&>div]:w-full [&_button]:min-h-[44px] [&_button]:flex-1 [&_button]:justify-center">
         <Segmented label="Which receipts" value={view} onChange={setView} options={[
           { value: 'open', label: 'Open', count: data?.open.length ?? 0 },
-          { value: 'paid', label: 'Paid', count: data?.done.length ?? 0 },
+          { value: 'paid', label: 'Finished', count: data?.done.length ?? 0 },
         ]} />
       </div>
 
       {mine.isLoading && <div className={`${card} h-40 animate-pulse bg-gray-100`} aria-busy="true" />}
       {data && list.length === 0 && (
         <p className={`${card} px-4 py-10 text-center text-sm text-gray-500`}>
-          {view === 'open' ? 'No open receipts. Add one after your next shop.' : 'Nothing paid yet.'}
+          {view === 'open' ? 'No open receipts. Add one after your next shop.' : 'Nothing finished yet.'}
         </p>
       )}
       <div className="space-y-3">
