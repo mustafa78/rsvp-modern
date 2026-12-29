@@ -372,7 +372,7 @@ function FilesCard({ receipt, keepIds, setKeepIds, newFiles, removeNew, addFiles
       <div className="mt-3 flex flex-wrap gap-2">
         {count === 0 && fileInput({ capture: true, text: 'Take a photo', primary: true })}
         {count === 1 && fileInput({ capture: true, replace: true, text: 'Retake photo' })}
-        {count < MAX_FILES && fileInput({ text: count === 0 ? 'Choose a file' : 'Add a page' })}
+        {count < MAX_FILES && fileInput({ text: count === 0 ? 'Choose a file' : 'Add more' })}
       </div>
       {preparing && <p className="mt-2 text-sm text-gray-500" role="status">Preparing the photo…</p>}
       {error && <p className="mt-2 text-sm font-medium text-red-700" role="alert">{error}</p>}

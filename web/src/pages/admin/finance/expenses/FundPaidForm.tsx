@@ -185,7 +185,7 @@ function Form({ code, options, older, onCancel, onSaved }: {
         )}
         {files.length < MAX_FILES && (
           <label className={`${picker} mt-2`}>
-            {files.length === 0 ? 'Choose a file' : 'Add a page'}
+            {files.length === 0 ? 'Choose a file' : 'Add more'}
             <input type="file" className="sr-only" accept="image/*,application/pdf" multiple
               onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
           </label>
