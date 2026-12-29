@@ -1,4 +1,5 @@
-import { ReactNode, useEffect } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 
 // The shared look of the finance screens: one card, one set of buttons, one status pill, one table
 // style. Kept here so the four screens stay consistent with each other.
@@ -76,6 +77,48 @@ export function Notice({ tone = 'info', title, children }: { tone?: keyof typeof
 
 /** A family's initials in a soft circle, so rows are easier to tell apart at a glance. */
 /** A small count on a tab or menu item, for things waiting to be done. */
+/**
+ * A row of tabs that scrolls sideways when it does not fit. A fade at an edge says there are more
+ * tabs that way, and the current tab is brought into view when the page opens.
+ */
+export function TabStrip({ label: ariaLabel, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  const [more, setMore] = useState({ left: false, right: false });
+  const { pathname } = useLocation();
+  const measure = () => {
+    const el = ref.current;
+    if (!el) return;
+    const left = el.scrollLeft > 1;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setMore((cur) => (cur.left === left && cur.right === right ? cur : { left, right }));
+  };
+  // On arriving at a page, centre its tab. Not on every render, or it would fight the person's own scrolling.
+  useEffect(() => {
+    const el = ref.current;
+    const current = el?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (el && current) el.scrollLeft = Math.max(0, current.offsetLeft - (el.clientWidth - current.offsetWidth) / 2);
+    measure();
+  }, [pathname]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.addEventListener('scroll', measure, { passive: true });
+    // Also when the strip or its tabs change size: the window, or a count badge arriving.
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    Array.from(el.children).forEach((c) => watch.observe(c));
+    return () => { el.removeEventListener('scroll', measure); watch.disconnect(); };
+  }, []);
+  const fade = 'pointer-events-none absolute bottom-px top-0 w-10 from-gray-50 to-transparent';
+  return (
+    <div className="relative mb-6">
+      <nav ref={ref} className="flex gap-6 overflow-x-auto border-b border-gray-200" aria-label={ariaLabel}>{children}</nav>
+      {more.left && <span aria-hidden="true" className={`${fade} left-0 bg-gradient-to-r`} />}
+      {more.right && <span aria-hidden="true" className={`${fade} right-0 bg-gradient-to-l`} />}
+    </div>
+  );
+}
+
 export function CountBadge({ count, label: text }: { count: number; label: string }) {
   if (count <= 0) return null;
   return (

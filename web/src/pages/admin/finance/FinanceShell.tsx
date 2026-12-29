@@ -4,7 +4,7 @@ import { errMsg } from '../../../lib/webinars';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../../api/client';
 import { FinanceDepartment, useChecksDue, useFmb } from '../../../lib/finance';
-import { CalendarIcon, CountBadge, LockIcon, btn, card } from './ui';
+import { CalendarIcon, CountBadge, LockIcon, TabStrip, btn, card } from './ui';
 import { FinanceLocked, FundSwitch, YearPicker } from './expenses/ExpenseShell';
 
 type Fmb = ReturnType<typeof useFmb>;
@@ -103,7 +103,7 @@ export default function FinanceShell({ fmb, title, subtitle, needsYear = true, c
         </div>
       </header>
 
-      <nav className="mb-6 flex gap-6 overflow-x-auto border-b border-gray-200" aria-label="FMB Finance sections">
+      <TabStrip label="FMB Finance sections">
         <NavLink to={`/admin/finance/fmb${q}`} end className={tab}>Takhmeen list</NavLink>
         {fmb.department?.canPledge && <NavLink to={`/admin/finance/fmb/entry${q}`} className={tab}>Takhmeen Form</NavLink>}
         <NavLink to={`/admin/finance/fmb/checks${q}`} className={tab}>
@@ -115,7 +115,7 @@ export default function FinanceShell({ fmb, title, subtitle, needsYear = true, c
         {fmb.department?.canCollect && <NavLink to={`/admin/finance/fmb/reminders${q}`} className={tab}>Reminders</NavLink>}
         {fmb.department?.canManage && <NavLink to={`/admin/finance/fmb/years${q}`} className={tab}>Years</NavLink>}
         {fmb.department?.canManage && <NavLink to={`/admin/finance/fmb/import${q}`} className={tab}>Import</NavLink>}
-      </nav>
+      </TabStrip>
 
       {needsYear && !fmb.year ? (
         <div className={`${card} px-6 py-14 text-center`}>

@@ -2,7 +2,7 @@ import { ReactNode } from 'react';
 import { Link, NavLink, useParams } from 'react-router-dom';
 import { FundCode, useExpenseCounts, useFund } from '../../../../lib/finance';
 import { errMsg } from '../../../../lib/webinars';
-import { CalendarIcon, CountBadge, LockIcon, Notice, StatusPill, YEAR_TONE, btn, card, yearStatusText } from '../ui';
+import { CalendarIcon, CountBadge, LockIcon, TabStrip, Notice, StatusPill, YEAR_TONE, btn, card, yearStatusText } from '../ui';
 
 type Fund = ReturnType<typeof useFund>;
 
@@ -130,7 +130,7 @@ export default function ExpenseShell({ fund, title, subtitle, children }: {
         </div>
       </header>
 
-      <nav className="mb-6 flex gap-6 overflow-x-auto border-b border-gray-200" aria-label={`${short} expenses sections`}>
+      <TabStrip label={`${short} expenses sections`}>
         <NavLink to={`${base}/expenses${q}`} end className={tab}>
           To review
           <CountBadge count={counts?.toReview ?? 0} label={`${counts?.toReview ?? 0} receipts to review`} />
@@ -142,7 +142,7 @@ export default function ExpenseShell({ fund, title, subtitle, children }: {
         <NavLink to={`${base}/expenses/all${q}`} className={tab}>All expenses</NavLink>
         <NavLink to={`${base}/expenses/categories${q}`} className={tab}>Expense categories</NavLink>
         {fund.code === 'NIYAZ' && d.canManage && <NavLink to={`${base}/years${q}`} className={tab}>Years</NavLink>}
-      </nav>
+      </TabStrip>
 
       {!hasOpenYear && (
         <div className="mb-5">
