@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../api/client';
 import { EditIcon, iconAction } from '../../../components/ActionIcons';
@@ -59,6 +59,8 @@ export default function FmbYears({ code = 'FMB' }: { code?: FundCode }) {
       ) : (
         <div className="space-y-5">
           {error && <Notice tone="error">{error}</Notice>}
+
+          <RecordsMailbox code={code} short={short} current={fmb.department?.recordsEmail ?? null} emailOn={!!fmb.department?.emailOn} />
 
           <div className={table.wrap}>
             <div className="relative overflow-x-auto">
@@ -193,5 +195,44 @@ export default function FmbYears({ code = 'FMB' }: { code?: FundCode }) {
     <ExpenseShell fund={fmb} title={`${short} years`} subtitle="Each year runs from 1 Moharram to the end of Zilhaj.">
       {body}
     </ExpenseShell>
+  );
+}
+
+/** Where a copy of every payment record of the fund is emailed: the treasurers' own archive. */
+function RecordsMailbox({ code, short, current, emailOn }: { code: string; short: string; current: string | null; emailOn: boolean }) {
+  const qc = useQueryClient();
+  const [value, setValue] = useState(current ?? '');
+  const [saved, setSaved] = useState(false);
+  useEffect(() => setValue(current ?? ''), [current]);
+  const save = useMutation({
+    mutationFn: async () => api.put(`/finance/${code}/records-email`, { email: value.trim() || null }),
+    onSuccess: () => { setSaved(true); qc.invalidateQueries({ queryKey: ['finance-departments'] }); },
+  });
+  const changed = value.trim() !== (current ?? '');
+  return (
+    <form className={`${card} px-5 py-4 sm:px-6`} onSubmit={(e) => { e.preventDefault(); if (changed) save.mutate(); }}>
+      <h2 className="font-semibold text-gray-900">Payment records mailbox</h2>
+      <p className="mt-0.5 text-sm text-gray-500">
+        When a {short} payment is recorded, its record and receipts are emailed to the person paid, and a copy is sent here
+        for the treasurer's files. Leave it empty to send no copy.
+      </p>
+      <div className="mt-3 flex flex-wrap items-end gap-3">
+        <div className="min-w-0 flex-1 basis-64">
+          <label className={label} htmlFor="records-email">Email address</label>
+          <input id="records-email" type="email" className={`${field} mt-1.5`} value={value} maxLength={255} autoComplete="off"
+            placeholder="treasurer@example.com" onChange={(e) => { setValue(e.target.value); setSaved(false); }} />
+        </div>
+        <button type="submit" className={`${btn.primary} min-h-[44px]`} disabled={!changed || save.isPending}>
+          {save.isPending ? 'Saving…' : 'Save'}
+        </button>
+      </div>
+      {save.error ? <p className="mt-2 text-sm text-red-700" role="alert">{errMsg(save.error)}</p> : null}
+      {saved && !changed && <p className="mt-2 text-sm text-emerald-700" role="status">Saved.</p>}
+      {!emailOn && (
+        <p className="mt-2 text-sm text-amber-700">
+          Email is off on this site, so nothing is sent yet. Treasurers can download each payment record from To pay.
+        </p>
+      )}
+    </form>
   );
 }

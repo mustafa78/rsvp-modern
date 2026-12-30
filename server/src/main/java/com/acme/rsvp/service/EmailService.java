@@ -5,7 +5,9 @@ import com.sendgrid.Request;
 import com.sendgrid.Response;
 import com.sendgrid.SendGrid;
 import com.sendgrid.helpers.mail.Mail;
+import com.sendgrid.helpers.mail.objects.Attachments;
 import com.sendgrid.helpers.mail.objects.Content;
+import com.sendgrid.helpers.mail.objects.Personalization;
 import com.sendgrid.helpers.mail.objects.Email;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,6 +15,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
+import java.util.Base64;
 import java.util.List;
 import org.springframework.web.util.HtmlUtils;
 import com.acme.rsvp.dto.WebinarDtos.InviteLink;
@@ -52,6 +55,45 @@ public class EmailService {
     public boolean sendPrivate(String to, String subject, String htmlContent, String textContent) {
         if (!isEnabled()) return false;
         return deliver(to, subject, htmlContent, textContent);
+    }
+
+    /**
+     * As sendPrivate, with one file attached and an optional copy to a second address. Nothing about
+     * the message reaches the log beyond that one was sent or failed.
+     */
+    public boolean sendPrivateWithAttachment(String to, String cc, String subject, String htmlContent,
+            String textContent, String fileName, String fileType, byte[] file) {
+        if (!isEnabled()) return false;
+        Mail mail = new Mail();
+        mail.setFrom(new Email(fromEmail, fromName));
+        mail.setSubject(subject);
+        Personalization p = new Personalization();
+        p.addTo(new Email(to));
+        if (cc != null && !cc.isBlank() && !cc.equalsIgnoreCase(to)) p.addCc(new Email(cc));
+        mail.addPersonalization(p);
+        mail.addContent(new Content("text/plain", textContent));
+        mail.addContent(new Content("text/html", htmlContent));
+        if (file != null) {
+            Attachments a = new Attachments();
+            a.setContent(Base64.getEncoder().encodeToString(file));
+            a.setType(fileType);
+            a.setFilename(fileName);
+            a.setDisposition("attachment");
+            mail.addAttachments(a);
+        }
+        Request request = new Request();
+        try {
+            request.setMethod(Method.POST);
+            request.setEndpoint("mail/send");
+            request.setBody(mail.build());
+            Response response = new SendGrid(sendGridApiKey).api(request);
+            if (response.getStatusCode() >= 200 && response.getStatusCode() < 300) return true;
+            log.error("Failed to send an email with an attachment. Status: {}", response.getStatusCode());
+            return false;
+        } catch (IOException e) {
+            log.error("Error sending an email with an attachment: {}", e.getMessage());
+            return false;
+        }
     }
 
     /** True only when sending is switched on and an API key is present; otherwise emails are logged, not sent. */

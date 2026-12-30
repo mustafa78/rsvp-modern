@@ -11,6 +11,10 @@ export type FinanceDepartment = {
   /** The fund keeps income (takhmeen and the like). Niyaz does not. */
   hasIncome: boolean;
   canSeeIncome: boolean;
+  /** Where a copy of each payment record is emailed; null when nowhere. */
+  recordsEmail: string | null;
+  /** The site can send email at all. */
+  emailOn: boolean;
   canReviewExpenses: boolean;
   canChargeExpenses: boolean;
   canSetupExpenses: boolean;

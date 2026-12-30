@@ -4,6 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -13,7 +22,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import javax.imageio.ImageIO;
+
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -32,6 +48,7 @@ import com.acme.rsvp.model.ThaaliEvent;
 import com.acme.rsvp.repository.EventRepository;
 import com.acme.rsvp.repository.PersonRepository;
 import com.acme.rsvp.support.PostgresIntegrationTest;
+import com.acme.rsvp.service.EmailService;
 import com.acme.rsvp.support.TestData;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -54,6 +71,7 @@ class ExpensePayoutTest extends PostgresIntegrationTest {
   @Autowired ExpenseCategoryRepository categories;
   @Autowired JdbcTemplate jdbc;
   @Autowired ObjectMapper json;
+  @MockitoSpyBean EmailService email;
   @PersistenceContext EntityManager entityManager;
 
   private static byte[] jpeg() {
@@ -580,5 +598,155 @@ class ExpensePayoutTest extends PostgresIntegrationTest {
     bodies.forEach(body -> assertThat(body).doesNotContain(shopper.getLastName()));
     assertThat(jdbc.queryForObject("SELECT actor_id FROM finance_audit_log WHERE entity = 'PAYOUT' "
         + "AND entity_id = ? AND action = 'CREATE'", Long.class, payoutId)).isEqualTo(treasurer.getId());
+  }
+
+  /* ---------------------------------------------------------------- payment records */
+
+  private static byte[] png() throws Exception {
+    BufferedImage image = new BufferedImage(120, 200, BufferedImage.TYPE_INT_RGB);
+    image.getGraphics().fillRect(10, 10, 100, 180);
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    ImageIO.write(image, "png", out);
+    return out.toByteArray();
+  }
+
+  /** A paid receipt with a real photo; returns the payout's id. */
+  private long paid(Person shopper, Person treasurer) throws Exception {
+    long id = ok(sendMultipart("/api/expenses/receipts", shopper, receipt("54.20", fmb(null, "54.20")), png()))
+        .get("id").asLong();
+    approve("FMB", id);
+    return ok(pay(treasurer, "FMB", shopper, lineIds(id))).get("id").asLong();
+  }
+
+  @Test
+  void aPaymentRecordIsAPdfOfThePaymentAndItsReceipts() throws Exception {
+    openYear("FMB");
+    Person shopper = who("SHOPPER");
+    Person treasurer = who("FMB_TREASURER");
+    long payout = paid(shopper, treasurer);
+
+    MockHttpServletResponse r = finance(treasurer, HttpMethod.GET, "/FMB/expenses/payouts/" + payout + "/record", null);
+    assertThat(r.getStatus()).isEqualTo(200);
+    assertThat(r.getContentType()).isEqualTo("application/pdf");
+    assertThat(r.getHeader("Content-Disposition")).contains("attachment").contains("fmb-payment-" + payout);
+    assertThat(r.getHeader("Cache-Control")).contains("no-store");
+    try (PDDocument doc = Loader.loadPDF(r.getContentAsByteArray())) {
+      assertThat(doc.getNumberOfPages()).isEqualTo(2);
+      String text = new PDFTextStripper().getText(doc);
+      assertThat(text).contains("Payment record No. " + payout).contains(shopper.getLastName())
+          .contains("Corner Grocer").contains("Groceries").contains("$54.20").contains("Zelle").contains("Z-1001")
+          .contains(treasurer.getLastName()).contains("Receipt: Corner Grocer");
+    }
+
+    // The person paid may download their own; nobody else's; the other fund's treasurer may not.
+    assertThat(call(shopper, HttpMethod.GET, "/api/expenses/payouts/" + payout + "/record", null).getStatus())
+        .isEqualTo(200);
+    assertThat(call(who("SHOPPER"), HttpMethod.GET, "/api/expenses/payouts/" + payout + "/record", null).getStatus())
+        .isEqualTo(404);
+    assertThat(finance(who("FMB_SECRETARY"), HttpMethod.GET, "/FMB/expenses/payouts/" + payout + "/record", null)
+        .getStatus()).isEqualTo(200);
+    assertThat(finance(who("NIYAZ_TREASURER"), HttpMethod.GET, "/FMB/expenses/payouts/" + payout + "/record", null)
+        .getStatus()).isEqualTo(403);
+    assertThat(finance(treasurer, HttpMethod.GET, "/NIYAZ/expenses/payouts/" + payout + "/record", null).getStatus())
+        .isIn(403, 404);
+
+    // The shopper's own list names the payment, so the screen can offer the record.
+    JsonNode mine = ok(call(shopper, HttpMethod.GET, "/api/expenses/mine", null));
+    assertThat(mine.get("done").get(0).get("lines").get(0).get("payoutId").asLong()).isEqualTo(payout);
+
+    // Voided: its lines are no longer its own, so there is no record.
+    ok(voidPayout(treasurer, "FMB", payout, "Paid twice"));
+    assertThat(finance(treasurer, HttpMethod.GET, "/FMB/expenses/payouts/" + payout + "/record", null).getStatus())
+        .isEqualTo(409);
+  }
+
+  @Test
+  void aReceiptFileThatCannotBeReadDoesNotCostTheRecord() throws Exception {
+    openYear("FMB");
+    Person shopper = who("SHOPPER");
+    Person treasurer = who("FMB_TREASURER");
+    // The test JPEG is only a header: enough to be accepted, not enough to be drawn.
+    long id = approvedFmb(shopper, "20.00");
+    long payout = ok(pay(treasurer, "FMB", shopper, lineIds(id))).get("id").asLong();
+
+    MockHttpServletResponse r = finance(treasurer, HttpMethod.GET, "/FMB/expenses/payouts/" + payout + "/record", null);
+    assertThat(r.getStatus()).isEqualTo(200);
+    try (PDDocument doc = Loader.loadPDF(r.getContentAsByteArray())) {
+      assertThat(new PDFTextStripper().getText(doc)).contains("could not be shown");
+    }
+  }
+
+  @Test
+  void withEmailOffNothingIsSentAndThePaymentStands() throws Exception {
+    openYear("FMB");
+    Person shopper = who("SHOPPER");
+    Person treasurer = who("FMB_TREASURER");
+    long payout = paid(shopper, treasurer);
+
+    JsonNode row = ok(finance(treasurer, HttpMethod.GET, "/FMB/expenses/payouts", null)).get(0);
+    assertThat(row.get("recordEmailedAt").isNull()).isTrue();
+    MockHttpServletResponse send = finance(treasurer, HttpMethod.POST, "/FMB/expenses/payouts/" + payout + "/email", "{}");
+    assertThat(send.getStatus()).isEqualTo(409);
+    assertThat(send.getContentAsString()).contains("Email is switched off");
+    verify(email, never()).sendPrivateWithAttachment(any(), any(), any(), any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void thePaymentRecordIsEmailedToThePersonPaidAndTheFundsMailbox() throws Exception {
+    openYear("FMB");
+    Person shopper = who("SHOPPER");
+    Person treasurer = who("FMB_TREASURER");
+    Person superAdmin = who("SUPER_ADMIN");
+    doReturn(true).when(email).isEnabled();
+    doReturn(true).when(email).sendPrivateWithAttachment(any(), any(), any(), any(), any(), any(), any(), any());
+
+    // Only the Super Admin sets the mailbox; it must be an email address.
+    assertThat(finance(treasurer, HttpMethod.PUT, "/FMB/records-email", "{\"email\":\"records@example.test\"}").getStatus())
+        .isEqualTo(403);
+    assertThat(finance(superAdmin, HttpMethod.PUT, "/FMB/records-email", "{\"email\":\"not an address\"}").getStatus())
+        .isEqualTo(400);
+    JsonNode dept = ok(finance(superAdmin, HttpMethod.PUT, "/FMB/records-email", "{\"email\":\"records@example.test\"}"));
+    assertThat(dept.get("recordsEmail").asText()).isEqualTo("records@example.test");
+    assertThat(dept.get("emailOn").asBoolean()).isTrue();
+
+    long payout = paid(shopper, treasurer);
+    ArgumentCaptor<String> subject = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<byte[]> file = ArgumentCaptor.forClass(byte[].class);
+    verify(email).sendPrivateWithAttachment(eq(shopper.getEmail()), eq("records@example.test"), subject.capture(),
+        any(), body.capture(), eq("fmb-payment-" + payout + "-" + LocalDate.now() + ".pdf"), eq("application/pdf"),
+        file.capture());
+    assertThat(subject.getValue()).isEqualTo("FMB payment record No. " + payout).doesNotContain("$");
+    assertThat(body.getValue()).contains("$54.20").contains("Zelle");
+    assertThat(new String(file.getValue(), 0, 5, StandardCharsets.ISO_8859_1)).isEqualTo("%PDF-");
+
+    JsonNode row = ok(finance(treasurer, HttpMethod.GET, "/FMB/expenses/payouts", null)).get(0);
+    assertThat(row.get("recordEmailedAt").isNull()).isFalse();
+    // Sending again by hand is allowed.
+    ok(finance(treasurer, HttpMethod.POST, "/FMB/expenses/payouts/" + payout + "/email", "{}"));
+    assertThat(finance(who("FMB_SECRETARY"), HttpMethod.POST, "/FMB/expenses/payouts/" + payout + "/email", "{}")
+        .getStatus()).isEqualTo(403);
+
+    // Voiding tells the same two places, with no file.
+    ok(voidPayout(treasurer, "FMB", payout, "Paid twice"));
+    verify(email).sendPrivateWithAttachment(eq(shopper.getEmail()), eq("records@example.test"),
+        eq("FMB payment No. " + payout + " was voided"), any(), any(), isNull(), isNull(), isNull());
+  }
+
+  @Test
+  void anEmailThatFailsNeverUndoesThePayment() throws Exception {
+    openYear("FMB");
+    Person shopper = who("SHOPPER");
+    Person treasurer = who("FMB_TREASURER");
+    doReturn(true).when(email).isEnabled();
+    doReturn(false).when(email).sendPrivateWithAttachment(any(), any(), any(), any(), any(), any(), any(), any());
+
+    long payout = paid(shopper, treasurer);
+    JsonNode row = ok(finance(treasurer, HttpMethod.GET, "/FMB/expenses/payouts", null)).get(0);
+    assertThat(row.get("id").asLong()).isEqualTo(payout);
+    assertThat(row.get("voided").asBoolean()).isFalse();
+    assertThat(row.get("recordEmailedAt").isNull()).isTrue();
+    assertThat(finance(treasurer, HttpMethod.POST, "/FMB/expenses/payouts/" + payout + "/email", "{}").getStatus())
+        .isEqualTo(409);
   }
 }

@@ -139,6 +139,16 @@ public class PayoutService {
     return list.stream().map(p -> toDto(p, payees.get(p.getPayeePersonId()))).toList();
   }
 
+  /** One payout of the fund. */
+  @Transactional(readOnly = true)
+  public PayoutDto payout(Person actor, String dept, Long id) {
+    FinanceDepartment d = access.require(actor, dept, Capability.EXPENSE_READ);
+    Payout p = payouts.findById(id)
+        .filter(x -> Objects.equals(x.getDepartmentId(), d.getId()))
+        .orElseThrow(() -> new NotFoundException("Payout not found"));
+    return toDto(p, persons.findById(p.getPayeePersonId()).orElse(null));
+  }
+
   /**
    * The fund's expense lines, newest first. A year lists what counts in it and what is waiting or
    * sent back with a date inside it. Every filter is optional; `q` matches the shopper's name,
@@ -355,9 +365,10 @@ public class PayoutService {
     return out;
   }
 
-  private static PayoutDto toDto(Payout p, Person payee) {
+  static PayoutDto toDto(Payout p, Person payee) {
     return new PayoutDto(p.getId(), fullName(payee), p.getPaidOn(), p.getMethod().name(), p.getReference(),
-        p.getAmount(), p.isVoided(), p.getVoidReason());
+        p.getAmount(), p.isVoided(), p.getVoidReason(),
+        p.getRecordEmailedAt() == null ? null : p.getRecordEmailedAt().toInstant());
   }
 
   private static PayoutAudit auditOf(Payout p, List<ExpenseLine> ls) {

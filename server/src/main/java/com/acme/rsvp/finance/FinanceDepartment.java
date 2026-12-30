@@ -43,6 +43,9 @@ public class FinanceDepartment {
   @Column(nullable = false)
   private boolean active = true;
   /** How families should pay, as shown in reminder emails. */
+  /** Where a copy of every payment record is emailed. Null: no copy. */
+  @Column(name = "records_email", length = 255)
+  private String recordsEmail;
   @Column(name = "payment_instructions", length = 1000)
   private String paymentInstructions;
 
@@ -67,4 +70,6 @@ public class FinanceDepartment {
   public void setActive(boolean active) { this.active = active; }
   public String getPaymentInstructions() { return paymentInstructions; }
   public void setPaymentInstructions(String paymentInstructions) { this.paymentInstructions = paymentInstructions; }
+  public String getRecordsEmail() { return recordsEmail; }
+  public void setRecordsEmail(String recordsEmail) { this.recordsEmail = recordsEmail; }
 }

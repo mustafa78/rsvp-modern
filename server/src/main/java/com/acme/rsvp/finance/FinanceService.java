@@ -57,10 +57,13 @@ public class FinanceService {
   private final PersonRepository persons;
   private final FinancePostDatedCheckRepository checks;
   private final ExpenseLineRepository expenseLines;
+  private final com.acme.rsvp.service.EmailService email;
 
   public FinanceService(FinanceAccess access, FinanceAuditService audit, FinanceYearRepository years,
       FinancePledgeRepository pledges, FinanceAuditLogRepository auditLogs, FinancePaymentRepository payments,
-      PersonRepository persons, FinancePostDatedCheckRepository checks, ExpenseLineRepository expenseLines) {
+      PersonRepository persons, FinancePostDatedCheckRepository checks, ExpenseLineRepository expenseLines,
+      com.acme.rsvp.service.EmailService email) {
+    this.email = email;
     this.checks = checks;
     this.expenseLines = expenseLines;
     this.payments = payments;
@@ -82,8 +85,18 @@ public class FinanceService {
             access.has(actor, d, Capability.MANAGE),
             d.hasIncome(), access.has(actor, d, Capability.READ),
             access.has(actor, d, Capability.EXPENSE_REVIEW), access.has(actor, d, Capability.EXPENSE_CHARGE),
-            access.has(actor, d, Capability.EXPENSE_SETUP)))
+            access.has(actor, d, Capability.EXPENSE_SETUP), d.getRecordsEmail(), email.isEnabled()))
         .toList();
+  }
+
+  /** Sets where a copy of the fund's payment records is emailed. Blank clears it. */
+  public DepartmentDto setRecordsEmail(Person actor, String dept, String address) {
+    FinanceDepartment d = access.require(actor, dept, Capability.MANAGE);
+    String before = d.getRecordsEmail();
+    d.setRecordsEmail(address == null || address.isBlank() ? null : address.trim());
+    audit.record(d, "DEPARTMENT", d.getId(), "RECORDS_EMAIL", java.util.Map.of("recordsEmail", before == null ? "" : before),
+        java.util.Map.of("recordsEmail", d.getRecordsEmail() == null ? "" : d.getRecordsEmail()), actor);
+    return departments(actor).stream().filter(x -> x.code().equals(d.getCode())).findFirst().orElseThrow();
   }
 
   /** The year list is shared setup, not income: anyone who sees the fund's expenses may read it. */

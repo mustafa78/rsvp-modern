@@ -14,9 +14,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 BACKUP_DIR="${PROJECT_DIR}/backups"
 RETENTION_DAYS=30
-# Each receipts archive is a full copy of every receipt ever uploaded, so it grows without end;
-# keep only the most recent week of them (the database dumps keep 30 days).
-RECEIPTS_RETENTION_DAYS=7
+# Each receipts archive is a full copy of every receipt ever uploaded, so it grows without end.
+# 45 days of them are kept (the database dumps keep 30 days); check the disk once a year.
+RECEIPTS_RETENTION_DAYS=45
 
 # Load environment variables from .env file
 if [ -f "${PROJECT_DIR}/.env" ]; then

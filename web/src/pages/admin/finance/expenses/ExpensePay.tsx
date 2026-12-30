@@ -2,9 +2,9 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../../api/client';
 import { FundCode, METHOD_TEXT, PaymentMethod, todayIso, useFund } from '../../../../lib/finance';
-import { Payee, Payout, dollars } from '../../../../lib/expenses';
+import { Payee, Payout, dollars, recordUrl } from '../../../../lib/expenses';
 import { errMsg } from '../../../../lib/webinars';
-import { Avatar, CheckIcon, ConfirmDialog, Notice, PlusIcon, StatusPill, btn, card, dateText, field, label, table } from '../ui';
+import { Avatar, CheckIcon, ConfirmDialog, DownloadIcon, Notice, PlusIcon, StatusPill, btn, card, dateText, field, label, table } from '../ui';
 import ExpenseShell, { FinanceLocked, fundShortName, useRouteFund } from './ExpenseShell';
 import FundPaidForm from './FundPaidForm';
 
@@ -60,6 +60,8 @@ function PayBody({ fund }: { fund: Fund }) {
   const list = payees.data ?? [];
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  // The payment just recorded, so its record can be downloaded from the notice.
+  const [recorded, setRecorded] = useState<Payout | null>(null);
   // A payment the server refused. Kept here, not in the person's card, so it stays on screen
   // after the refetch even when that person is no longer owed anything; cleared on the next action.
   const [refused, setRefused] = useState<string | null>(null);
@@ -77,8 +79,9 @@ function PayBody({ fund }: { fund: Fund }) {
     }
   };
 
-  const changed = (message: string) => {
+  const changed = (message: string, payout: Payout | null = null) => {
     setDone(message);
+    setRecorded(payout);
     setRefused(null);
     invalidateExpenses(qc, code);
   };
@@ -88,7 +91,20 @@ function PayBody({ fund }: { fund: Fund }) {
 
   return (
     <div className="space-y-6">
-      {done && <Notice tone="success">{done}</Notice>}
+      {done && (
+        <Notice tone="success">
+          <p>{done}</p>
+          {recorded && (
+            <p className="mt-1">
+              {recorded.recordEmailedAt
+                ? 'The payment record was emailed. '
+                : d?.emailOn ? 'The payment record could not be emailed. ' : 'Email is off, so nothing was sent. '}
+              <a href={recordUrl(code, recorded.id)} className="font-semibold underline">Download the payment record</a>
+              {!recorded.recordEmailedAt && ' and keep it with your files.'}
+            </p>
+          )}
+        </Notice>
+      )}
       {refused && <Notice tone="error">{refused}</Notice>}
 
       {list.length === 0 ? (
@@ -134,7 +150,8 @@ function PayBody({ fund }: { fund: Fund }) {
           <div ref={detailRef} className="min-w-0 scroll-mt-28">
             {selected && (
               <PayCard key={selected.personId} payee={selected} code={code} canReview={canReview}
-                onPaid={(message) => changed(message)}
+                emailOn={!!d?.emailOn} recordsEmail={d?.recordsEmail ?? null}
+                onPaid={(message, payout) => changed(message, payout ?? null)}
                 onRefused={(message) => { setDone(null); setRefused(message); invalidateExpenses(qc, code); }}
                 onAct={() => setRefused(null)} />
             )}
@@ -165,7 +182,8 @@ function PayBody({ fund }: { fund: Fund }) {
             ? <div className="h-24 animate-pulse bg-gray-100" aria-busy="true" aria-label="Loading" />
             : payouts.error
               ? <div className="p-4"><Notice tone="error">{errMsg(payouts.error)}</Notice></div>
-              : <PayoutTable payouts={payouts.data ?? []} code={code} canVoid={canReview} onVoided={changed}
+              : <PayoutTable payouts={payouts.data ?? []} code={code} canVoid={canReview} emailOn={!!d?.emailOn}
+                  onVoided={changed} onEmailed={(message) => changed(message)}
                   onRefused={() => invalidateExpenses(qc, code)} />}
         </div>
       </section>
@@ -174,8 +192,9 @@ function PayBody({ fund }: { fund: Fund }) {
 }
 
 /** One person's approved lines, each with a tick box, and the form that records the payment. */
-function PayCard({ payee, code, canReview, onPaid, onRefused, onAct }: {
-  payee: Payee; code: FundCode; canReview: boolean; onPaid: (message: string) => void;
+function PayCard({ payee, code, canReview, emailOn, recordsEmail, onPaid, onRefused, onAct }: {
+  payee: Payee; code: FundCode; canReview: boolean; emailOn: boolean; recordsEmail: string | null;
+  onPaid: (message: string, payout?: Payout) => void;
   /** The server said no: show its words outside the dialog and refetch, so the lines on screen are current. */
   onRefused: (message: string) => void;
   /** The treasurer is trying again: the last refusal can go. */
@@ -210,12 +229,12 @@ function PayCard({ payee, code, canReview, onPaid, onRefused, onAct }: {
   const record = async () => {
     setBusy(true);
     try {
-      await api.post(`/finance/${code}/expenses/payouts`, {
+      const payout: Payout = (await api.post(`/finance/${code}/expenses/payouts`, {
         payeePersonId: payee.personId, lineIds: chosen.map((l) => l.lineId), paidOn, method,
         reference: reference.trim() || null,
-      });
+      })).data;
       setConfirming(false);
-      onPaid(`Recorded a payment of ${dollars(payCents / 100)} to ${name}.`);
+      onPaid(`Recorded a payment of ${dollars(payCents / 100)} to ${name}.`, payout);
     } catch (e) {
       setConfirming(false);
       onRefused(errMsg(e));
@@ -356,6 +375,11 @@ function PayCard({ payee, code, canReview, onPaid, onRefused, onAct }: {
           busy={busy} onConfirm={record} onCancel={() => setConfirming(false)}>
           {name}, by {METHOD_TEXT[method]} on {dateText(paidOn)}{reference.trim() ? ` (${reference.trim()})` : ''}, for{' '}
           {chosen.length} {chosen.length === 1 ? 'line' : 'lines'}. They will see these as paid.
+          <span className="mt-2 block">
+            {emailOn
+              ? `The payment record, with the receipts, is emailed to ${firstName(name)}${recordsEmail ? ` and to ${recordsEmail}` : ''}.`
+              : 'Email is off, so no payment record is emailed. You can download it afterwards.'}
+          </span>
         </ConfirmDialog>
       )}
       {undoing && (
@@ -370,18 +394,35 @@ function PayCard({ payee, code, canReview, onPaid, onRefused, onAct }: {
 }
 
 /** Payments made, newest first. A voided one stays, struck through, with its reason. */
-function PayoutTable({ payouts, code, canVoid, onVoided, onRefused }: {
-  payouts: Payout[]; code: FundCode; canVoid: boolean; onVoided: (message: string) => void;
+function PayoutTable({ payouts, code, canVoid, emailOn, onVoided, onEmailed, onRefused }: {
+  payouts: Payout[]; code: FundCode; canVoid: boolean; emailOn: boolean; onVoided: (message: string) => void;
+  onEmailed: (message: string) => void;
   /** A void was refused: refetch, so the list shows whether it was voided or changed meanwhile. */
   onRefused: () => void;
 }) {
   const [voiding, setVoiding] = useState<number | null>(null);
+  const [emailError, setEmailError] = useState<{ id: number; message: string } | null>(null);
+  const [sending, setSending] = useState<number | null>(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (payouts.length === 0) return <p className={table.empty}>No payments recorded yet.</p>;
-  const columns = 5 + (canVoid ? 1 : 0);
+  const columns = 6 + (canVoid ? 1 : 0);
+
+  const send = async (p: Payout) => {
+    setSending(p.id);
+    setError(null);
+    try {
+      await api.post(`/finance/${code}/expenses/payouts/${p.id}/email`, {});
+      onEmailed(`Emailed the payment record to ${p.payeeName ?? 'the person paid'}.`);
+    } catch (e) {
+      setVoiding(null);
+      setEmailError({ id: p.id, message: errMsg(e) });
+    } finally {
+      setSending(null);
+    }
+  };
 
   const doVoid = async (p: Payout) => {
     setBusy(true);
@@ -410,6 +451,7 @@ function PayoutTable({ payouts, code, canVoid, onVoided, onRefused }: {
             <th className={table.th}>Method</th>
             <th className={table.th}>Reference</th>
             <th className={`${table.th} text-right`}>Amount</th>
+            <th className={table.th}>Payment record</th>
             {canVoid && <th className={`${table.th} text-right`}><span className="sr-only">Actions</span></th>}
           </tr>
         </thead>
@@ -426,6 +468,25 @@ function PayoutTable({ payouts, code, canVoid, onVoided, onRefused }: {
                     : <span className="text-gray-600">{p.reference ?? ''}</span>}
                 </td>
                 <td className={`${table.td} text-right tabular-nums ${p.voided ? 'line-through' : 'font-semibold text-gray-900'}`}>{dollars(p.amount)}</td>
+                <td className={`${table.td} whitespace-nowrap`}>
+                  {!p.voided && (
+                    <>
+                      <a href={recordUrl(code, p.id)} className="inline-flex items-center gap-1 font-medium text-purple-700 hover:text-purple-900 hover:underline"
+                        aria-label={`Download the record of the payment to ${p.payeeName ?? 'this person'} on ${dateText(p.paidOn)}`}>
+                        <DownloadIcon className="h-4 w-4" /> Download
+                      </a>
+                      <div className="mt-0.5 text-xs text-gray-500">
+                        {p.recordEmailedAt ? `Emailed ${dateText(p.recordEmailedAt.slice(0, 10))}` : emailOn ? 'Not emailed' : 'Email is off'}
+                        {canVoid && emailOn && (
+                          <button type="button" className={`${btn.quiet} ml-2 text-xs`} disabled={sending === p.id} onClick={() => send(p)}>
+                            {sending === p.id ? 'Sending…' : p.recordEmailedAt ? 'Send again' : 'Send'}
+                          </button>
+                        )}
+                      </div>
+                      {emailError?.id === p.id && <div className="mt-0.5 max-w-[16rem] whitespace-normal text-xs text-red-700" role="alert">{emailError.message}</div>}
+                    </>
+                  )}
+                </td>
                 {canVoid && (
                   <td className="px-4 py-1 text-right">
                     {!p.voided && (

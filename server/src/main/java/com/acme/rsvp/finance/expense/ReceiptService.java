@@ -460,7 +460,8 @@ public class ReceiptService {
             l.getEventId(), e == null ? null : eventLabel(e), e != null && e.getStatus() == EventStatus.CANCELLED,
             l.getCategoryId(), c == null ? null : c.getName(), l.getDescription(), l.getAmount(),
             l.getStatus().name(), l.getSentBackReason(),
-            l.getStatus() == Status.PAID && p != null ? p.getPaidOn() : null, l.getDeclinedReason());
+            l.getStatus() == Status.PAID && p != null ? p.getPaidOn() : null, l.getDeclinedReason(),
+            l.getStatus() == Status.PAID ? l.getPayoutId() : null);
       }).toList();
       List<FileDto> fileDtos = filesBy.getOrDefault(r.getId(), List.of()).stream()
           .map(f -> new FileDto(f.getId(), f.getContentType(), f.getSizeBytes()))

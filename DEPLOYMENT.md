@@ -628,7 +628,9 @@ Receipt photos and PDFs uploaded with expenses are stored in the Docker volume `
 
 `scripts/backup-prod-db.sh` now saves them too, as `backups/rsvp_prod_receipts_<timestamp>.tar.gz` next to each database dump. It uses `docker cp` from the running server container, so no extra image is pulled.
 
-Database dumps are kept for 30 days (`RETENTION_DAYS`), but receipts archives only for the 7 most recent days (`RECEIPTS_RETENTION_DAYS=7`). Each receipts archive is a full copy of every receipt ever uploaded, so 30 of them would soon fill the disk; a week of copies is enough to recover from a lost volume. A receipt file deleted more than a week ago cannot be brought back from these archives.
+Database dumps are kept for 30 days (`RETENTION_DAYS`) and receipts archives for 45 days (`RECEIPTS_RETENTION_DAYS=45`). Each receipts archive is a full copy of every receipt ever uploaded, so the 45 copies grow as receipts are added: check free disk space once a year (`df -h /`), and lower the number if the archives crowd the disk. A receipt file deleted more than 45 days ago cannot be brought back from these archives.
+
+These archives are for recovering from a lost volume. The treasurers' long-term copy of receipts is the payment record emailed to each fund's records mailbox (set on the fund's Years screen).
 
 Restore (the archive holds a top-level `receipts/` folder):
 

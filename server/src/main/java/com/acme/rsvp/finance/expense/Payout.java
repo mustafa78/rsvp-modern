@@ -47,6 +47,9 @@ public class Payout {
   private Long voidedBy;
   @Column(name = "void_reason", length = 300)
   private String voidReason;
+  /** When this payment's record was last emailed; null when it has not been. */
+  @Column(name = "record_emailed_at")
+  private OffsetDateTime recordEmailedAt;
 
   public Long getId() { return id; }
   public Long getDepartmentId() { return departmentId; }
@@ -70,5 +73,7 @@ public class Payout {
   public void setVoidedBy(Long voidedBy) { this.voidedBy = voidedBy; }
   public String getVoidReason() { return voidReason; }
   public void setVoidReason(String voidReason) { this.voidReason = voidReason; }
+  public OffsetDateTime getRecordEmailedAt() { return recordEmailedAt; }
+  public void setRecordEmailedAt(OffsetDateTime recordEmailedAt) { this.recordEmailedAt = recordEmailedAt; }
   public boolean isVoided() { return voidedAt != null; }
 }

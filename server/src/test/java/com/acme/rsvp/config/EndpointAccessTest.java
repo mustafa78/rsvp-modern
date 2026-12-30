@@ -241,6 +241,7 @@ class EndpointAccessTest extends PostgresIntegrationTest {
     get("/api/finance/999999/years", FINANCE);
     post("/api/finance/999999/years", FINANCE);
     put("/api/finance/999999/years/999999", FINANCE);
+    put("/api/finance/999999/records-email", FINANCE);
     post("/api/finance/999999/years/999999/open", FINANCE);
     post("/api/finance/999999/years/999999/close", FINANCE);
     get("/api/finance/999999/years/999999/families", FINANCE);
@@ -280,6 +281,8 @@ class EndpointAccessTest extends PostgresIntegrationTest {
     post("/api/finance/999999/expenses/payouts", FINANCE);
     get("/api/finance/999999/expenses/payouts", FINANCE);
     post("/api/finance/999999/expenses/payouts/999999/void", FINANCE);
+    get("/api/finance/999999/expenses/payouts/999999/record", FINANCE);
+    post("/api/finance/999999/expenses/payouts/999999/email", FINANCE);
     post("/api/finance/999999/expenses/fund-paid", FINANCE);
     get("/api/finance/999999/expenses", FINANCE);
     get("/api/finance/999999/expenses/counts", FINANCE);
@@ -293,6 +296,8 @@ class EndpointAccessTest extends PostgresIntegrationTest {
     put("/api/expenses/receipts/999999", Set.of(SHOPPER, SUPER_ADMIN));
     delete("/api/expenses/receipts/999999", Set.of(SHOPPER, SUPER_ADMIN));
     get("/api/expenses/team", Set.of(SHOPPING, SUPER_ADMIN));
+    // A payment record: the service gives it only to the person paid; to anyone else it is "not found".
+    get("/api/expenses/payouts/999999/record", Set.of(SHOPPER, SHOPPING, SUPER_ADMIN));
     // Any receipt file: the finance roles too, and the service decides which file each may see.
     get("/api/expenses/files/999999", Set.of(SHOPPER, SHOPPING, SUPER_ADMIN,
         FMB_TAKHMEEN, FMB_TREASURER, FMB_SECRETARY, NIYAZ_TREASURER, NIYAZ_SECRETARY));

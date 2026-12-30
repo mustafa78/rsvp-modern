@@ -2,6 +2,10 @@ package com.acme.rsvp.finance.expense;
 
 import java.util.List;
 
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -44,9 +48,11 @@ public class FinanceExpenseController {
   private final ExpenseReviewService review;
   private final PayoutService payouts;
   private final ReceiptService receipts;
+  private final PaymentRecordService records;
 
   public FinanceExpenseController(ExpenseCategoryService categories, ExpenseReviewService review,
-      PayoutService payouts, ReceiptService receipts) {
+      PayoutService payouts, ReceiptService receipts, PaymentRecordService records) {
+    this.records = records;
     this.categories = categories;
     this.review = review;
     this.payouts = payouts;
@@ -150,13 +156,41 @@ public class FinanceExpenseController {
   @PostMapping("/{dept}/expenses/payouts")
   public PayoutDto pay(@AuthenticationPrincipal Person actor, @PathVariable String dept,
       @Valid @RequestBody PayoutRequest req) {
-    return payouts.pay(actor, dept, req);
+    PayoutDto paid = payouts.pay(actor, dept, req);
+    // After the payment is saved, and never able to undo it: the record goes to the person paid
+    // and the fund's records mailbox. The answer says whether it was sent.
+    return records.emailRecord(paid.id()) ? payouts.payout(actor, dept, paid.id()) : paid;
+  }
+
+  /** The payment's record as a PDF: what was paid, and the receipts. */
+  @GetMapping("/{dept}/expenses/payouts/{id}/record")
+  public ResponseEntity<byte[]> record(@AuthenticationPrincipal Person actor, @PathVariable String dept,
+      @PathVariable Long id) {
+    return pdf(records.forFund(actor, dept, id));
+  }
+
+  /** Emails the record, for the first time or again. */
+  @PostMapping("/{dept}/expenses/payouts/{id}/email")
+  public PayoutDto emailRecord(@AuthenticationPrincipal Person actor, @PathVariable String dept,
+      @PathVariable Long id) {
+    return records.send(actor, dept, id);
+  }
+
+  static ResponseEntity<byte[]> pdf(PaymentRecordService.RecordFile f) {
+    return ResponseEntity.ok()
+        .contentType(MediaType.APPLICATION_PDF)
+        .cacheControl(CacheControl.noStore())
+        .header(HttpHeaders.CONTENT_DISPOSITION,
+            ContentDisposition.attachment().filename(f.fileName()).build().toString())
+        .body(f.bytes());
   }
 
   @PostMapping("/{dept}/expenses/payouts/{id}/void")
   public PayoutDto voidPayout(@AuthenticationPrincipal Person actor, @PathVariable String dept,
       @PathVariable Long id, @Valid @RequestBody VoidRequest req) {
-    return payouts.voidPayout(actor, dept, id, req);
+    PayoutDto voided = payouts.voidPayout(actor, dept, id, req);
+    records.emailVoided(voided.id());
+    return voided;
   }
 
   /**

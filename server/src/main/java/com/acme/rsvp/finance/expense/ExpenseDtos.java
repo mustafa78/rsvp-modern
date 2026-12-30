@@ -40,10 +40,13 @@ public final class ExpenseDtos {
       @NotEmpty List<@Valid PartRequest> parts, List<Long> keepFileIds,
       @Size(max = 300) String noFileReason) {}
 
-  /** `paidOn`: the payout's date once the line is PAID. `declinedReason`: why a DECLINED line was not approved. */
+  /**
+   * `paidOn`: the payout's date once the line is PAID, and `payoutId` the payment, for its record.
+   * `declinedReason`: why a DECLINED line was not approved.
+   */
   public record LineDto(Long id, String fundCode, String fundName, Long eventId, String eventLabel,
       boolean eventCancelled, Long categoryId, String categoryName, String description, BigDecimal amount,
-      String status, String sentBackReason, LocalDate paidOn, String declinedReason) {}
+      String status, String sentBackReason, LocalDate paidOn, String declinedReason, Long payoutId) {}
 
   /** One part as the shopper claimed it, before a treasurer changed the split. `forLabel` null: the fund in general. */
   public record ClaimLineDto(String fundCode, String fundName, String forLabel, String categoryName,
@@ -124,8 +127,9 @@ public final class ExpenseDtos {
   public record PayoutRequest(@NotNull Long payeePersonId, @NotEmpty List<Long> lineIds, @NotNull LocalDate paidOn,
       @NotNull String method, @Size(max = 100) String reference) {}
 
+  /** `recordEmailedAt`: when the payment record was last emailed; null when it has not been. */
   public record PayoutDto(Long id, String payeeName, LocalDate paidOn, String method, String reference,
-      BigDecimal amount, boolean voided, String voidReason) {}
+      BigDecimal amount, boolean voided, String voidReason, Instant recordEmailedAt) {}
 
   public record VoidRequest(@NotBlank @Size(max = 300) String reason) {}
 

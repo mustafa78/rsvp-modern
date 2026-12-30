@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
-import { ClaimLine, LINE_TEXT, LINE_TONE, Receipt, dollars, fileUrl, fundShort, lineFor } from '../../lib/expenses';
+import { ClaimLine, LINE_TEXT, LINE_TONE, Receipt, dollars, fileUrl, fundShort, lineFor, myRecordUrl, recordUrl } from '../../lib/expenses';
 import { errMsg } from '../../lib/webinars';
 import { Notice, StatusPill, btn, dateText } from '../admin/finance/ui';
 
@@ -9,8 +9,10 @@ import { Notice, StatusPill, btn, dateText } from '../admin/finance/ui';
  * The whole claim in one place: who, where, when, how much, every part with its status, and the
  * photos beside them. Read only; it opens over the list it was asked from.
  */
-export default function ReceiptView({ receipt: r, fundCode, onClose }: {
+export default function ReceiptView({ receipt: r, fundCode, own = false, onClose }: {
   receipt: Receipt;
+  /** The person signed in submitted this receipt, so its payment records are theirs to download. */
+  own?: boolean;
   /** On a fund's screens: the parts of other funds are shown greyed. */
   fundCode?: string;
   onClose: () => void;
@@ -51,7 +53,15 @@ export default function ReceiptView({ receipt: r, fundCode, onClose }: {
                       {l.status === 'DECLINED' && (
                         <div className="mt-1 break-words text-red-800">Not approved: {l.declinedReason ?? 'no reason given'}</div>
                       )}
-                      {l.status === 'PAID' && l.paidOn && <div className="text-xs text-gray-500">Paid on {dateText(l.paidOn)}</div>}
+                      {l.status === 'PAID' && l.paidOn && (
+                        <div className="text-xs text-gray-500">
+                          Paid on {dateText(l.paidOn)}
+                          {l.payoutId !== null && (own || (!!fundCode && l.fundCode === fundCode)) && (
+                            <> · <a href={own ? myRecordUrl(l.payoutId) : recordUrl(fundCode!, l.payoutId)}
+                              className="font-medium text-purple-700 hover:underline">Payment record<span className="sr-only"> (PDF)</span></a></>
+                          )}
+                        </div>
+                      )}
                     </div>
                     <div className="flex flex-shrink-0 flex-col items-end gap-1">
                       <span className="font-semibold tabular-nums text-gray-900">{dollars(l.amount)}</span>

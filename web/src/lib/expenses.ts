@@ -46,6 +46,8 @@ export type Line = {
   paidOn: string | null;
   /** Why a part was not approved. */
   declinedReason: string | null;
+  /** The payment that paid this part, once paid. */
+  payoutId: number | null;
 };
 
 /** One part as the shopper claimed it, before a treasurer changed the split. */
@@ -115,6 +117,8 @@ export type Payee = { personId: number; name: string | null; total: number; rece
 export type Payout = {
   id: number; payeeName: string | null; paidOn: string; method: string; reference: string | null;
   amount: number; voided: boolean; voidReason: string | null;
+  /** When the payment record was last emailed; null when it has not been. */
+  recordEmailedAt: string | null;
 };
 
 export type TeamFilters = { status?: LineStatus | ''; shopperId?: number | null };
@@ -237,6 +241,12 @@ export async function sendForm<T>(method: 'POST' | 'PUT', path: string, body: Fo
 
 /** Where a stored receipt file is opened. */
 export const fileUrl = (id: number) => `${API_BASE}/api/expenses/files/${id}`;
+
+/** The PDF record of a payment, from a fund's screens. */
+export const recordUrl = (fundCode: string, payoutId: number) =>
+  `${API_BASE}/api/finance/${fundCode}/expenses/payouts/${payoutId}/record`;
+/** The PDF record of a payment made to the person signed in. */
+export const myRecordUrl = (payoutId: number) => `${API_BASE}/api/expenses/payouts/${payoutId}/record`;
 
 /** The server's answer when a receipt changed while the treasurer was looking at it. */
 export const RECEIPT_CHANGED = 'This receipt changed. Review it again.';

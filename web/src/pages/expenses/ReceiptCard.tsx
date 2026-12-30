@@ -1,6 +1,6 @@
 import { ReactNode, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { LINE_TEXT, LINE_TONE, Receipt, lineFor, dollars } from '../../lib/expenses';
+import { LINE_TEXT, LINE_TONE, Receipt, lineFor, dollars, myRecordUrl } from '../../lib/expenses';
 import ReceiptView from './ReceiptView';
 import { Avatar, LockIcon, StatusPill, btn, card, dateText } from '../admin/finance/ui';
 
@@ -89,7 +89,14 @@ export default function ReceiptCard({ receipt: r, showShopper = false, onWithdra
                 {l.categoryName ?? 'Category'} · <span className="tabular-nums">{dollars(l.amount)}</span>
               </div>
               {l.description && <div className="break-words text-gray-500">{l.description}</div>}
-              {l.status === 'PAID' && l.paidOn && <div className="text-xs text-gray-500">Paid on {dateText(l.paidOn)}</div>}
+              {l.status === 'PAID' && l.paidOn && (
+                <div className="text-xs text-gray-500">
+                  Paid on {dateText(l.paidOn)}
+                  {own && l.payoutId !== null && (
+                    <> · <a href={myRecordUrl(l.payoutId)} className="font-medium text-purple-700 hover:underline">Payment record<span className="sr-only"> (PDF)</span></a></>
+                  )}
+                </div>
+              )}
               {l.status === 'DECLINED' && <div className="break-words text-red-800">Reason: {l.declinedReason ?? 'none given'}</div>}
             </div>
             <div className="flex-shrink-0 pt-0.5"><StatusPill tone={LINE_TONE[l.status]}>{LINE_TEXT[l.status]}</StatusPill></div>
@@ -115,7 +122,7 @@ export default function ReceiptCard({ receipt: r, showShopper = false, onWithdra
           )}
       </div>
 
-      {viewing && <ReceiptView receipt={r} onClose={() => setViewing(false)} />}
+      {viewing && <ReceiptView receipt={r} own={own} onClose={() => setViewing(false)} />}
 
       {confirming && (
         <div className="mt-3 rounded-xl border border-gray-200 bg-gray-50 p-3 text-sm" role="group" aria-label="Withdraw this receipt">

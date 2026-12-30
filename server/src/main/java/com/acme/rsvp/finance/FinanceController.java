@@ -44,6 +44,12 @@ public class FinanceController {
     return finance.departments(actor);
   }
 
+  @PutMapping("/{dept}/records-email")
+  public DepartmentDto recordsEmail(@AuthenticationPrincipal Person actor, @PathVariable String dept,
+      @Valid @RequestBody FinanceDtos.RecordsEmailRequest req) {
+    return finance.setRecordsEmail(actor, dept, req.email());
+  }
+
   @GetMapping("/{dept}/years")
   public List<YearDto> years(@AuthenticationPrincipal Person actor, @PathVariable String dept) {
     return finance.years(actor, dept);

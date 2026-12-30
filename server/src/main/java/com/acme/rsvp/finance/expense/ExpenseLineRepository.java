@@ -76,6 +76,8 @@ public interface ExpenseLineRepository extends JpaRepository<ExpenseLine, Long> 
   @Query("select l from ExpenseLine l where l.id in :ids order by l.id")
   List<ExpenseLine> findByIdInForUpdate(@Param("ids") Collection<Long> ids);
 
+  List<ExpenseLine> findByPayoutIdOrderByIdAsc(Long payoutId);
+
   /** The lines a payout paid, locked as findByIdInForUpdate. */
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query("select l from ExpenseLine l where l.payoutId = :payoutId order by l.id")

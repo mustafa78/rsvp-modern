@@ -41,8 +41,10 @@ import jakarta.validation.Valid;
 public class ExpenseController {
 
   private final ReceiptService receipts;
+  private final PaymentRecordService records;
 
-  public ExpenseController(ReceiptService receipts) {
+  public ExpenseController(ReceiptService receipts, PaymentRecordService records) {
+    this.records = records;
     this.receipts = receipts;
   }
 
@@ -81,6 +83,12 @@ public class ExpenseController {
   public List<ReceiptDto> team(@AuthenticationPrincipal Person actor,
       @RequestParam(required = false) String status, @RequestParam(required = false) Long shopperId) {
     return receipts.team(actor, status, shopperId);
+  }
+
+  /** The record of a payment made to the caller, as a PDF. */
+  @GetMapping("/payouts/{id}/record")
+  public ResponseEntity<byte[]> paymentRecord(@AuthenticationPrincipal Person actor, @PathVariable Long id) {
+    return FinanceExpenseController.pdf(records.forPayee(actor, id));
   }
 
   @GetMapping("/files/{fileId}")

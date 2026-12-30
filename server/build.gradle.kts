@@ -36,6 +36,10 @@ dependencies {
 	// SendGrid for email
 	implementation("com.sendgrid:sendgrid-java:4.10.2")
   
+	// Payment records: the PDF, and reading the few receipt photos kept as WebP
+	implementation("org.apache.pdfbox:pdfbox:3.0.3")
+	runtimeOnly("com.twelvemonkeys.imageio:imageio-webp:3.12.0")
+
 	// Keep app runtime in sync with the plugin 
 	implementation("org.flywaydb:flyway-core:11.10.0")
     implementation("org.flywaydb:flyway-database-postgresql:11.10.0")

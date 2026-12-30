@@ -15,10 +15,16 @@ import jakarta.validation.constraints.Size;
 public final class FinanceDtos {
   private FinanceDtos() {}
 
-  /** hasIncome: the fund keeps pledges and collection. canSeeIncome: this person may open them. */
+  /**
+   * hasIncome: the fund keeps pledges and collection. canSeeIncome: this person may open them.
+   * recordsEmail: where a copy of each payment record goes (null: nowhere). emailOn: the site can send email.
+   */
   public record DepartmentDto(String code, String name, boolean canPledge, boolean canCollect, boolean canManage,
       boolean hasIncome, boolean canSeeIncome, boolean canReviewExpenses, boolean canChargeExpenses,
-      boolean canSetupExpenses) {}
+      boolean canSetupExpenses, String recordsEmail, boolean emailOn) {}
+
+  /** Blank clears it. */
+  public record RecordsEmailRequest(@jakarta.validation.constraints.Email @Size(max = 255) String email) {}
 
   public record YearDto(Long id, String label, LocalDate startsOn, LocalDate endsOn,
       BigDecimal firstUnitRate, BigDecimal multiUnitRate, String status) {}
