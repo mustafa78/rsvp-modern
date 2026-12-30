@@ -626,16 +626,23 @@ SPRING_DATASOURCE_USERNAME=rsvp SPRING_DATASOURCE_PASSWORD=rsvp \
 
 Receipt photos and PDFs uploaded with expenses are stored in the Docker volume `receipts`, mounted at `/data/receipts` in the `server` container (set by `RECEIPTS_DIR`). In production the full volume name is `rsvp-prod_receipts`. Only the file name and type are kept in the database, so the database alone is not a complete backup.
 
-`scripts/backup-prod-db.sh` now saves them too, as `backups/rsvp_prod_receipts_<timestamp>.tar.gz` next to each database dump. It uses `docker cp` from the running server container, so no extra image is pulled.
+`scripts/backup-prod-db.sh` backs them up too, into a standing mirror beside the database dumps:
 
-Database dumps are kept for 30 days (`RETENTION_DAYS`) and receipts archives for 45 days (`RECEIPTS_RETENTION_DAYS=45`). Each receipts archive is a full copy of every receipt ever uploaded, so the 45 copies grow as receipts are added: check free disk space once a year (`df -h /`), and lower the number if the archives crowd the disk. A receipt file deleted more than 45 days ago cannot be brought back from these archives.
+- `backups/receipts-mirror/` holds every receipt file now on the site.
+- `backups/receipts-removed/` holds files that have gone from the site (a withdrawn receipt, a replaced photo), kept 45 days (`RECEIPTS_RETENTION_DAYS`) in case one went by mistake, then cleared.
 
-These archives are for recovering from a lost volume. The treasurers' long-term copy of receipts is the payment record emailed to each fund's records mailbox (set on the fund's Years screen).
+A receipt file never changes once it is saved, so each night only the new files are copied. The backup therefore takes about as much space as the receipts themselves, not one full copy per night. It reads from the running server container with `docker exec`, so no extra image is pulled.
 
-Restore (the archive holds a top-level `receipts/` folder):
+**If many files vanish at once, the script stops and changes nothing.** When more than 10 files, and more than a quarter of the mirror, are no longer on the site, that is what a lost or empty volume looks like. The script then prints an error, exits with a failure, and leaves the mirror as it is, because it may be the only copy left. Restore the volume (below) before running it again. Watch the backup log for this error.
+
+Database dumps are kept for 30 days (`RETENTION_DAYS`).
+
+The mirror is for recovering from a lost volume. It is on the same server as the site, so it does not protect against losing the server itself. The treasurers' long-term copy of receipts is the payment record emailed to each fund's records mailbox (set on the fund's Years screen).
+
+Restore every receipt file from the mirror:
 
 ```bash
-docker cp - rsvp-prod-server-1:/data < <(gunzip -c backups/rsvp_prod_receipts_YYYYMMDD_HHMMSS.tar.gz)
+docker cp backups/receipts-mirror/. rsvp-prod-server-1:/data/receipts/
 ```
 
 Restore the database from the dump taken at the same time, so every receipt row finds its file.
