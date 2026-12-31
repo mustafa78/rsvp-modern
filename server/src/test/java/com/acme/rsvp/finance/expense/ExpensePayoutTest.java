@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import java.awt.image.BufferedImage;
@@ -72,6 +73,7 @@ class ExpensePayoutTest extends PostgresIntegrationTest {
   @Autowired JdbcTemplate jdbc;
   @Autowired ObjectMapper json;
   @MockitoSpyBean EmailService email;
+  @Autowired ExpenseNotifier notifier;
   @PersistenceContext EntityManager entityManager;
 
   private static byte[] jpeg() {
@@ -748,5 +750,74 @@ class ExpensePayoutTest extends PostgresIntegrationTest {
     assertThat(row.get("recordEmailedAt").isNull()).isTrue();
     assertThat(finance(treasurer, HttpMethod.POST, "/FMB/expenses/payouts/" + payout + "/email", "{}").getStatus())
         .isEqualTo(409);
+  }
+
+  /* ---------------------------------------------------------------- notices */
+
+  @Test
+  void treasurersGetAMorningSummaryOfWhatIsWaiting() throws Exception {
+    openYear("FMB");
+    Person asha = who("SHOPPER");
+    Person bilal = who("SHOPPER");
+    Person treasurer = who("FMB_TREASURER");
+    Person second = who("FMB_TREASURER");
+    Person locked = who("FMB_TREASURER");
+    locked.setAccountStatus(com.acme.rsvp.model.AccountStatus.LOCKED);
+    persons.saveAndFlush(locked);
+    Person niyazTreasurer = who("NIYAZ_TREASURER");
+    submit(asha, receipt("20.00", fmb(null, "20.00")));
+    submit(bilal, receipt(false, "Spice Bazaar", "8.00", fmb(null, "8.00")));
+    approvedFmb(asha, "30.00");
+
+    // Email off: nothing at all.
+    assertThat(notifier.sendDailySummaries()).isZero();
+    verify(email, never()).sendPrivate(any(), any(), any(), any());
+
+    doReturn(true).when(email).isEnabled();
+    doReturn(true).when(email).sendPrivate(any(), any(), any(), any());
+    // Two treasurers here, and the one the approval helper made.
+    assertThat(notifier.sendDailySummaries()).isEqualTo(3);
+
+    ArgumentCaptor<String> subject = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+    verify(email).sendPrivate(eq(treasurer.getEmail()), subject.capture(), any(), body.capture());
+    verify(email).sendPrivate(eq(second.getEmail()), any(), any(), any());
+    // Not to a locked account, the other fund's treasurer (nothing waits there) or a shopper.
+    verify(email, never()).sendPrivate(eq(locked.getEmail()), any(), any(), any());
+    verify(email, never()).sendPrivate(eq(niyazTreasurer.getEmail()), any(), any(), any());
+    verify(email, times(3)).sendPrivate(any(), any(), any(), any());
+    assertThat(subject.getValue()).isEqualTo("FMB: 2 receipts are waiting for your review");
+    assertThat(body.getValue()).contains(asha.getLastName()).contains("Corner Grocer").contains(bilal.getLastName())
+        .contains("Spice Bazaar").contains("1 person is also waiting to be paid")
+        .contains("/admin/finance/fmb/expenses").doesNotContain("$").doesNotContain("20.00");
+  }
+
+  @Test
+  void aShopperIsToldWhenTheirReceiptIsSentBack() throws Exception {
+    Person shopper = who("SHOPPER");
+    Person treasurer = who("FMB_TREASURER");
+    long id = submit(shopper, receipt("20.00", fmb(null, "20.00")));
+    doReturn(true).when(email).isEnabled();
+    doReturn(true).when(email).sendPrivate(any(), any(), any(), any());
+
+    ok(finance(treasurer, HttpMethod.POST, "/FMB/expenses/receipts/" + id + "/send-back",
+        "{\"reason\":\"The photo is cut off\",\"wrongShare\":false,\"lineIds\":" + lineIds(id) + "}"));
+
+    ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+    verify(email).sendPrivate(eq(shopper.getEmail()), eq("FMB: a receipt was sent back to you"), any(), body.capture());
+    assertThat(body.getValue()).contains("Corner Grocer").contains("The photo is cut off").contains("/expenses")
+        .doesNotContain("$").doesNotContain("20.00");
+  }
+
+  @Test
+  void aSentBackNoticeThatFailsDoesNotUndoTheSendBack() throws Exception {
+    Person shopper = who("SHOPPER");
+    long id = submit(shopper, receipt("20.00", fmb(null, "20.00")));
+    doReturn(true).when(email).isEnabled();
+    doReturn(false).when(email).sendPrivate(any(), any(), any(), any());
+
+    ok(finance(who("FMB_TREASURER"), HttpMethod.POST, "/FMB/expenses/receipts/" + id + "/send-back",
+        "{\"reason\":\"Wrong date\",\"wrongShare\":false,\"lineIds\":" + lineIds(id) + "}"));
+    assertThat(statuses(id)).containsExactly("SENT_BACK");
   }
 }

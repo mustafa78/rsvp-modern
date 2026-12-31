@@ -63,3 +63,14 @@ and QA cannot email the real mailboxes. Empty means no copy is sent.
 ## Left to the builder
 
 PDF layout; library (PDFBox, with a WebP reader for the few photos kept as WebP).
+
+## Added December 31, 2026: notices that something needs doing
+
+Asked for by the Niyaz treasurer in testing; approved by Mustafa.
+
+- **Morning summary.** Each day at 7:00 am Washington time, each fund with receipts waiting for review
+  emails everyone who holds its treasurer role: how many are waiting, who submitted them and from which
+  store (the first ten), and how many people are waiting to be paid. No amounts. A daily summary, not one
+  email per receipt, so the inbox stays quiet as volume grows; it repeats each morning while anything waits.
+- **Sent back.** When a treasurer sends a receipt back, the shopper is emailed the reason and a link to fix it.
+- Both are off while email is off, and neither can undo the action that caused it.

@@ -622,6 +622,19 @@ SPRING_DATASOURCE_USERNAME=rsvp SPRING_DATASOURCE_PASSWORD=rsvp \
 
 ---
 
+## Expense emails
+
+All of these are sent only when email is switched on (`SENDGRID_ENABLED=true` with an API key). With email off nothing is sent and nothing is logged. None carries an amount in its subject, and a failure to send never undoes the action that caused it.
+
+| Email | When | To |
+|---|---|---|
+| Morning summary | Every day at 7:00 am Washington time, for a fund that has receipts waiting for review | Everyone holding that fund's treasurer role, with an active account |
+| Receipt sent back | When a treasurer sends a receipt back | The shopper, with the reason |
+| Payment record | When a payment is recorded (and by hand from To pay) | The person paid, with a copy to the fund's records mailbox |
+| Payment voided | When a payment whose record was emailed is voided | The same two |
+
+The summary's time can be changed with `app.expenses.summary-cron` (a Spring cron expression; the zone is America/New_York). The links in these emails are built from `FRONTEND_URL`, so it must be the site's real address in production.
+
 ## Receipt files
 
 Receipt photos and PDFs uploaded with expenses are stored in the Docker volume `receipts`, mounted at `/data/receipts` in the `server` container (set by `RECEIPTS_DIR`). In production the full volume name is `rsvp-prod_receipts`. Only the file name and type are kept in the database, so the database alone is not a complete backup.

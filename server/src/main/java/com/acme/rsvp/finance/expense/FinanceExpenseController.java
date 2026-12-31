@@ -49,9 +49,11 @@ public class FinanceExpenseController {
   private final PayoutService payouts;
   private final ReceiptService receipts;
   private final PaymentRecordService records;
+  private final ExpenseNotifier notifier;
 
   public FinanceExpenseController(ExpenseCategoryService categories, ExpenseReviewService review,
-      PayoutService payouts, ReceiptService receipts, PaymentRecordService records) {
+      PayoutService payouts, ReceiptService receipts, PaymentRecordService records, ExpenseNotifier notifier) {
+    this.notifier = notifier;
     this.records = records;
     this.categories = categories;
     this.review = review;
@@ -119,7 +121,10 @@ public class FinanceExpenseController {
   @PostMapping("/{dept}/expenses/receipts/{id}/send-back")
   public ReviewReceiptDto sendBack(@AuthenticationPrincipal Person actor, @PathVariable String dept,
       @PathVariable Long id, @Valid @RequestBody SendBackRequest req) {
-    return review.sendBack(actor, dept, id, req);
+    ReviewReceiptDto sent = review.sendBack(actor, dept, id, req);
+    // After it is saved, and never able to undo it: the shopper is told, with the reason.
+    notifier.receiptSentBack(id, dept, req.reason());
+    return sent;
   }
 
   @PostMapping("/{dept}/expenses/receipts/{id}/reopen")
