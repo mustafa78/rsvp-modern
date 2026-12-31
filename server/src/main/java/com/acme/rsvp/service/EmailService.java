@@ -15,6 +15,14 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
+import java.io.UnsupportedEncodingException;
+import java.util.Properties;
+import jakarta.mail.MessagingException;
+import jakarta.mail.internet.MimeMessage;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.mail.MailException;
+import org.springframework.mail.javamail.JavaMailSenderImpl;
+import org.springframework.mail.javamail.MimeMessageHelper;
 import java.util.Base64;
 import java.util.List;
 import org.springframework.web.util.HtmlUtils;
@@ -27,11 +35,32 @@ public class EmailService {
     @Value("${app.sendgrid.api-key:}")
     private String sendGridApiKey;
 
-    @Value("${app.sendgrid.from-email:noreply@example.com}")
+    @Value("${app.mail.from-email:noreply@example.com}")
     private String fromEmail;
 
-    @Value("${app.sendgrid.from-name:RSVP System}")
+    @Value("${app.mail.from-name:RSVP System}")
     private String fromName;
+
+    // An ordinary mail server (SMTP), such as Brevo's. When it is switched on it is used instead of SendGrid.
+    @Value("${app.mail.smtp.enabled:false}")
+    private boolean smtpEnabled;
+
+    @Value("${app.mail.smtp.host:}")
+    private String smtpHost;
+
+    @Value("${app.mail.smtp.port:587}")
+    private int smtpPort;
+
+    @Value("${app.mail.smtp.username:}")
+    private String smtpUsername;
+
+    @Value("${app.mail.smtp.password:}")
+    private String smtpPassword;
+
+    @Value("${app.mail.smtp.require-tls:true}")
+    private boolean smtpRequireTls;
+
+    private JavaMailSenderImpl smtp;
 
     @Value("${app.sendgrid.enabled:false}")
     private boolean enabled;
@@ -64,13 +93,105 @@ public class EmailService {
     public boolean sendPrivateWithAttachment(String to, String cc, String subject, String htmlContent,
             String textContent, String fileName, String fileType, byte[] file) {
         if (!isEnabled()) return false;
+        return transport(to, cc, subject, htmlContent, textContent, fileName, fileType, file);
+    }
+
+    /** True only when the site can really send: an SMTP server, or SendGrid, is switched on and has its credentials. */
+    public boolean isEnabled() {
+        return smtpOn() || sendGridOn();
+    }
+
+    private boolean smtpOn() {
+        return smtpEnabled && notBlank(smtpHost) && notBlank(smtpUsername) && notBlank(smtpPassword);
+    }
+
+    private boolean sendGridOn() {
+        return enabled && notBlank(sendGridApiKey);
+    }
+
+    private static boolean notBlank(String s) {
+        return s != null && !s.isBlank();
+    }
+
+    /** Returns true when the message was accepted, or when sending is disabled (logged instead); false on failure. */
+    private boolean deliver(String to, String subject, String htmlContent, String textContent) {
+        if (!isEnabled()) {
+            log.info("Email sending disabled or not configured. Would have sent to: {}, subject: {}", to, subject);
+            log.info("Email content: {}", textContent);
+            return true;
+        }
+        boolean sent = transport(to, null, subject, htmlContent, textContent, null, null, null);
+        if (sent) log.info("Email sent successfully to: {}, subject: {}", to, subject);
+        return sent;
+    }
+
+    /**
+     * Hands one message to whichever service is switched on: the SMTP server when there is one,
+     * otherwise SendGrid. Only the fact of a failure is logged, never the message.
+     */
+    private boolean transport(String to, String cc, String subject, String htmlContent, String textContent,
+            String fileName, String fileType, byte[] file) {
+        String copy = notBlank(cc) && !cc.trim().equalsIgnoreCase(to.trim()) ? cc.trim() : null;
+        return smtpOn()
+            ? viaSmtp(to.trim(), copy, subject, htmlContent, textContent, fileName, fileType, file)
+            : viaSendGrid(to.trim(), copy, subject, htmlContent, textContent, fileName, fileType, file);
+    }
+
+    private boolean viaSmtp(String to, String cc, String subject, String htmlContent, String textContent,
+            String fileName, String fileType, byte[] file) {
+        try {
+            JavaMailSenderImpl sender = smtpSender();
+            MimeMessage message = sender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+            helper.setFrom(fromEmail, fromName);
+            helper.setTo(to);
+            if (cc != null) helper.setCc(cc);
+            helper.setSubject(subject);
+            helper.setText(textContent, htmlContent);
+            if (file != null) helper.addAttachment(fileName, new ByteArrayResource(file), fileType);
+            sender.send(message);
+            return true;
+        } catch (MailException | MessagingException | UnsupportedEncodingException e) {
+            log.error("Failed to send an email through the SMTP server: {}", e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /** Built on first use. Short time limits, so a mail server that does not answer cannot hold up the site. */
+    private synchronized JavaMailSenderImpl smtpSender() {
+        if (smtp == null) {
+            JavaMailSenderImpl s = new JavaMailSenderImpl();
+            s.setHost(smtpHost.trim());
+            s.setPort(smtpPort);
+            s.setUsername(smtpUsername.trim());
+            s.setPassword(smtpPassword.trim());
+            Properties props = s.getJavaMailProperties();
+            props.put("mail.smtp.auth", "true");
+            if (smtpPort == 465) {
+                props.put("mail.smtp.ssl.enable", "true");
+            } else {
+                props.put("mail.smtp.starttls.enable", "true");
+                // The password is never sent over a connection that is not encrypted.
+                props.put("mail.smtp.starttls.required", String.valueOf(smtpRequireTls));
+            }
+            props.put("mail.smtp.connectiontimeout", "15000");
+            props.put("mail.smtp.timeout", "20000");
+            props.put("mail.smtp.writetimeout", "30000");
+            smtp = s;
+        }
+        return smtp;
+    }
+
+    private boolean viaSendGrid(String to, String cc, String subject, String htmlContent, String textContent,
+            String fileName, String fileType, byte[] file) {
         Mail mail = new Mail();
         mail.setFrom(new Email(fromEmail, fromName));
         mail.setSubject(subject);
         Personalization p = new Personalization();
         p.addTo(new Email(to));
-        if (cc != null && !cc.isBlank() && !cc.equalsIgnoreCase(to)) p.addCc(new Email(cc));
+        if (cc != null) p.addCc(new Email(cc));
         mail.addPersonalization(p);
+        // SendGrid requires: text/plain first, then text/html
         mail.addContent(new Content("text/plain", textContent));
         mail.addContent(new Content("text/html", htmlContent));
         if (file != null) {
@@ -88,51 +209,10 @@ public class EmailService {
             request.setBody(mail.build());
             Response response = new SendGrid(sendGridApiKey).api(request);
             if (response.getStatusCode() >= 200 && response.getStatusCode() < 300) return true;
-            log.error("Failed to send an email with an attachment. Status: {}", response.getStatusCode());
+            log.error("Failed to send an email through SendGrid. Status: {}", response.getStatusCode());
             return false;
         } catch (IOException e) {
-            log.error("Error sending an email with an attachment: {}", e.getMessage());
-            return false;
-        }
-    }
-
-    /** True only when sending is switched on and an API key is present; otherwise emails are logged, not sent. */
-    public boolean isEnabled() {
-        return enabled && sendGridApiKey != null && !sendGridApiKey.isBlank();
-    }
-
-    /** Returns true when accepted by SendGrid or when sending is disabled (logged instead); false on failure. */
-    private boolean deliver(String to, String subject, String htmlContent, String textContent) {
-        if (!isEnabled()) {
-            log.info("Email sending disabled or API key not configured. Would have sent to: {}, subject: {}", to, subject);
-            log.info("Email content: {}", textContent);
-            return true;
-        }
-
-        Email from = new Email(fromEmail, fromName);
-        Email toEmail = new Email(to);
-        // SendGrid requires: text/plain first, then text/html
-        Content plainContent = new Content("text/plain", textContent);
-        Mail mail = new Mail(from, subject, toEmail, plainContent);
-        mail.addContent(new Content("text/html", htmlContent));
-
-        SendGrid sg = new SendGrid(sendGridApiKey);
-        Request request = new Request();
-
-        try {
-            request.setMethod(Method.POST);
-            request.setEndpoint("mail/send");
-            request.setBody(mail.build());
-            Response response = sg.api(request);
-
-            if (response.getStatusCode() >= 200 && response.getStatusCode() < 300) {
-                log.info("Email sent successfully to: {}, subject: {}", to, subject);
-                return true;
-            }
-            log.error("Failed to send email. Status: {}, Body: {}", response.getStatusCode(), response.getBody());
-            return false;
-        } catch (IOException e) {
-            log.error("Error sending email to: {}", to, e);
+            log.error("Error sending an email through SendGrid: {}", e.getClass().getSimpleName());
             return false;
         }
     }

@@ -622,9 +622,35 @@ SPRING_DATASOURCE_USERNAME=rsvp SPRING_DATASOURCE_PASSWORD=rsvp \
 
 ---
 
+## Sending email
+
+The site can send through an ordinary mail server (SMTP) or through SendGrid. When the SMTP settings are switched on they are used and SendGrid is ignored. With neither switched on, nothing is sent.
+
+Production uses Brevo's mail server. In the production `.env` (never in git):
+
+```
+SMTP_ENABLED=true
+SMTP_HOST=smtp-relay.brevo.com
+SMTP_PORT=587
+SMTP_USERNAME=the SMTP login shown in Brevo (not your Brevo sign-in email)
+SMTP_PASSWORD=the SMTP key from Brevo (not an API key)
+MAIL_FROM_EMAIL=noreply@dcjamaat.com
+MAIL_FROM_NAME=Anjuman-e-Ezzi
+SENDGRID_ENABLED=false
+```
+
+Then `docker compose up -d` and test with a password reset to your own account.
+
+- The sender's domain (`dcjamaat.com`) must be authenticated in Brevo with the DNS records it gives, or Brevo refuses the message and mail that does go out lands in spam.
+- The connection must be encrypted: the site refuses to send the password otherwise. Port 587 and port 465 both work.
+- A mail server that does not answer is given up on after 15 to 30 seconds, so it cannot hold up the site.
+- Brevo's free plan allows 300 emails a day. A round of takhmeen reminders is about 100.
+- QA does not pass these settings to the server at all (`docker-compose.dev.yml`), so QA cannot send email whatever is in its `.env`.
+
 ## Expense emails
 
-All of these are sent only when email is switched on (`SENDGRID_ENABLED=true` with an API key). With email off nothing is sent and nothing is logged. None carries an amount in its subject, and a failure to send never undoes the action that caused it.
+
+All of these are sent only when email is switched on (see Sending email above). With email off nothing is sent and nothing is logged. None carries an amount in its subject, and a failure to send never undoes the action that caused it.
 
 | Email | When | To |
 |---|---|---|

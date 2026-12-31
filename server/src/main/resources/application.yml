@@ -21,11 +21,21 @@ app:
   receipts:
     dir: ${RECEIPTS_DIR:./data/receipts}
   frontend-url: ${FRONTEND_URL:http://localhost:5173}
+  # Who emails come from, whichever service sends them. The SENDGRID_ names still work.
+  mail:
+    from-email: ${MAIL_FROM_EMAIL:${SENDGRID_FROM_EMAIL:noreply@example.com}}
+    from-name: ${MAIL_FROM_NAME:${SENDGRID_FROM_NAME:RSVP System}}
+    # An ordinary mail server (SMTP), such as Brevo's. When enabled it is used instead of SendGrid.
+    smtp:
+      enabled: ${SMTP_ENABLED:false}
+      host: ${SMTP_HOST:}
+      port: ${SMTP_PORT:587}
+      username: ${SMTP_USERNAME:}
+      password: ${SMTP_PASSWORD:}
+      require-tls: ${SMTP_REQUIRE_TLS:true}
   sendgrid:
     enabled: ${SENDGRID_ENABLED:false}
     api-key: ${SENDGRID_API_KEY:}
-    from-email: ${SENDGRID_FROM_EMAIL:noreply@example.com}
-    from-name: ${SENDGRID_FROM_NAME:RSVP System}
   webinar:
     join-window-before-minutes: ${WEBINAR_JOIN_WINDOW_BEFORE_MIN:10}
     join-window-after-minutes: ${WEBINAR_JOIN_WINDOW_AFTER_MIN:15}
