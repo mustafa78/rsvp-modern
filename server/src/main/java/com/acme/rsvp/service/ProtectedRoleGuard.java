@@ -18,6 +18,9 @@ import com.acme.rsvp.repository.RoleRepository;
  *
  * <p>Without this an Admin could give themselves a finance role, or change a treasurer's email and
  * reset their password. Only a Super Admin may touch a protected role or a protected account.
+ *
+ * <p>A grant-restricted role (the Shopping Coordinator) is narrower: only a Super Admin may give,
+ * remove or edit it, but holding it does not lock the account and Admins still see it.
  */
 @Service
 @Transactional(readOnly = true)
@@ -37,6 +40,12 @@ public class ProtectedRoleGuard {
 
   public Set<String> protectedRoleNames() {
     return roles.findByProtectedRoleTrue().stream().map(Role::getName).collect(Collectors.toSet());
+  }
+
+  /** Roles only a Super Admin may give or remove: the protected and the grant-restricted ones. */
+  public Set<String> superAdminGrantedRoleNames() {
+    return roles.findByProtectedRoleTrueOrGrantRestrictedTrue().stream().map(Role::getName)
+        .collect(Collectors.toSet());
   }
 
   /**
@@ -60,7 +69,10 @@ public class ProtectedRoleGuard {
     }
   }
 
-  /** Refuses unless the actor is a Super Admin, when a protected role is being added or removed. */
+  /**
+   * Refuses unless the actor is a Super Admin, when a protected or grant-restricted role is being
+   * added or removed. A role kept as it was is not a change.
+   */
   public void checkRoleChange(Person actor, Set<String> before, Set<String> after) {
     if (isSuperAdmin(actor)) return;
     Set<String> changed = new TreeSet<>(after);
@@ -68,16 +80,16 @@ public class ProtectedRoleGuard {
     Set<String> removed = new HashSet<>(before);
     removed.removeAll(after);
     changed.addAll(removed);
-    changed.retainAll(protectedRoleNames());
+    changed.retainAll(superAdminGrantedRoleNames());
     if (!changed.isEmpty()) {
       throw new ForbiddenException(
           "Only the Super Admin can give or remove these roles: " + String.join(", ", changed) + ".");
     }
   }
 
-  /** Refuses unless the actor is a Super Admin, when the role itself is protected. */
+  /** Refuses unless the actor is a Super Admin, when the role itself is protected or grant-restricted. */
   public void checkCanEditRole(Person actor, Role role) {
-    if (role.isProtectedRole() && !isSuperAdmin(actor)) {
+    if ((role.isProtectedRole() || role.isGrantRestricted()) && !isSuperAdmin(actor)) {
       throw new ForbiddenException("Only the Super Admin can change the " + role.getName() + " role.");
     }
   }

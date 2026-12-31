@@ -19,4 +19,7 @@ public interface RoleRepository extends JpaRepository<Role, Long> {
     boolean existsByName(String name);
 
     List<Role> findByProtectedRoleTrue();
+
+    /** Roles only a Super Admin may give or remove: the protected ones and the grant-restricted ones. */
+    List<Role> findByProtectedRoleTrueOrGrantRestrictedTrue();
 }

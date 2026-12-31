@@ -43,6 +43,15 @@ services:
       SENDGRID_API_KEY: ${SENDGRID_API_KEY:-}
       SENDGRID_FROM_EMAIL: ${SENDGRID_FROM_EMAIL:-noreply@example.com}
       SENDGRID_FROM_NAME: ${SENDGRID_FROM_NAME:-RSVP System}
+      # Email through an ordinary mail server (SMTP), such as Brevo's; used instead of SendGrid when enabled
+      SMTP_ENABLED: ${SMTP_ENABLED:-false}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      # Who emails come from; falls back to the SENDGRID_FROM_ values
+      MAIL_FROM_EMAIL: ${MAIL_FROM_EMAIL:-${SENDGRID_FROM_EMAIL:-noreply@example.com}}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-${SENDGRID_FROM_NAME:-RSVP System}}
       WEBINAR_DISPLAY_ZONE: ${WEBINAR_DISPLAY_ZONE:-America/New_York}
       ZOOM_ENABLED: ${ZOOM_ENABLED:-false}
       ZOOM_ACCOUNT_ID: ${ZOOM_ACCOUNT_ID:-}
@@ -55,6 +64,9 @@ services:
       ZOOM_OAUTH_URL: ${ZOOM_OAUTH_URL:-https://zoom.us/oauth/token}
       ZOOM_BASE_URL: ${ZOOM_BASE_URL:-https://api.zoom.us}
       ZOOM_DEFAULT_HOST_NAME: ${ZOOM_DEFAULT_HOST_NAME:-FMB}
+      RECEIPTS_DIR: /data/receipts
+    volumes:
+      - receipts:/data/receipts
     depends_on:
       db:
         condition: service_healthy
@@ -75,3 +87,4 @@ services:
 
 volumes:
   pgdata:
+  receipts:

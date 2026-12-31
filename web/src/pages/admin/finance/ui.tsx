@@ -1,4 +1,5 @@
-import { ReactNode } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 
 // The shared look of the finance screens: one card, one set of buttons, one status pill, one table
 // style. Kept here so the four screens stay consistent with each other.
@@ -76,6 +77,48 @@ export function Notice({ tone = 'info', title, children }: { tone?: keyof typeof
 
 /** A family's initials in a soft circle, so rows are easier to tell apart at a glance. */
 /** A small count on a tab or menu item, for things waiting to be done. */
+/**
+ * A row of tabs that scrolls sideways when it does not fit. A fade at an edge says there are more
+ * tabs that way, and the current tab is brought into view when the page opens.
+ */
+export function TabStrip({ label: ariaLabel, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  const [more, setMore] = useState({ left: false, right: false });
+  const { pathname } = useLocation();
+  const measure = () => {
+    const el = ref.current;
+    if (!el) return;
+    const left = el.scrollLeft > 1;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setMore((cur) => (cur.left === left && cur.right === right ? cur : { left, right }));
+  };
+  // On arriving at a page, centre its tab. Not on every render, or it would fight the person's own scrolling.
+  useEffect(() => {
+    const el = ref.current;
+    const current = el?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (el && current) el.scrollLeft = Math.max(0, current.offsetLeft - (el.clientWidth - current.offsetWidth) / 2);
+    measure();
+  }, [pathname]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.addEventListener('scroll', measure, { passive: true });
+    // Also when the strip or its tabs change size: the window, or a count badge arriving.
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    Array.from(el.children).forEach((c) => watch.observe(c));
+    return () => { el.removeEventListener('scroll', measure); watch.disconnect(); };
+  }, []);
+  const fade = 'pointer-events-none absolute bottom-px top-0 w-10 from-gray-50 to-transparent';
+  return (
+    <div className="relative mb-6">
+      <nav ref={ref} className="flex gap-6 overflow-x-auto border-b border-gray-200" aria-label={ariaLabel}>{children}</nav>
+      {more.left && <span aria-hidden="true" className={`${fade} left-0 bg-gradient-to-r`} />}
+      {more.right && <span aria-hidden="true" className={`${fade} right-0 bg-gradient-to-l`} />}
+    </div>
+  );
+}
+
 export function CountBadge({ count, label: text }: { count: number; label: string }) {
   if (count <= 0) return null;
   return (
@@ -124,6 +167,36 @@ export function Segmented<T extends string>({ value, onChange, options, label: a
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * Asks once before something that is hard to undo. Escape or Cancel closes it; the server's refusal,
+ * when there is one, is shown inside it.
+ */
+export function ConfirmDialog({ title, children, confirmText, tone = 'primary', busy, error, onConfirm, onCancel }: {
+  title: string; children?: ReactNode; confirmText: string; tone?: 'primary' | 'danger'; busy: boolean;
+  error?: string | null; onConfirm: () => void; onCancel: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onCancel(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [busy, onCancel]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+        <h2 id="confirm-title" className="text-lg font-semibold text-gray-900">{title}</h2>
+        {children && <div className="mt-2 text-sm text-gray-600">{children}</div>}
+        {error && <div className="mt-3"><Notice tone="error">{error}</Notice></div>}
+        <div className="mt-6 flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={onCancel} disabled={busy} className={`${btn.secondary} min-h-[44px]`}>Cancel</button>
+          <button type="button" onClick={onConfirm} disabled={busy} autoFocus className={`${tone === 'danger' ? btn.danger : btn.primary} min-h-[44px]`}>
+            {busy ? 'Saving…' : confirmText}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

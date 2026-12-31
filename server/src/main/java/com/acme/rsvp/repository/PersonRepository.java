@@ -60,6 +60,10 @@ public interface PersonRepository extends JpaRepository<Person, Long> {
   @Query("select count(p) from Person p join p.roles r where r = :role")
   long countByRole(@Param("role") String role);
 
+  /** Everyone who holds the role. */
+  @Query("select p from Person p join p.roles r where r = :role order by p.id")
+  java.util.List<Person> findByRole(@Param("role") String role);
+
   // Every head of family who can currently take part: the list takhmeen is done against.
   @Query("""
       SELECT p FROM Person p

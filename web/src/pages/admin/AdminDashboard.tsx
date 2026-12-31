@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate } from 'react-router-dom';
 import { api } from '../../api/client';
+import { financeHome, isFinanceOnly } from '../../lib/finance';
 
 type Event = {
   id: number;
@@ -30,10 +31,9 @@ export default function AdminDashboard() {
     staleTime: 1000 * 60 * 5,
   });
 
-  // Someone who holds only finance roles (Janab, the treasurer) has no events to see here.
+  // Someone who holds only finance roles (Janab, a treasurer, a secretary) has no events to see here.
   const roles = user?.roles ?? [];
-  const financeOnly = roles.some((r) => ['FMB_TAKHMEEN', 'FMB_TREASURER'].includes(r))
-    && !roles.some((r) => !['USER', 'FMB_TAKHMEEN', 'FMB_TREASURER'].includes(r));
+  const financeOnly = isFinanceOnly(roles);
 
   const { data: events, isLoading } = useQuery<Event[]>({
     queryKey: ['admin-events'],
@@ -76,7 +76,7 @@ export default function AdminDashboard() {
   }
 
   if (financeOnly) {
-    return <Navigate to="/admin/finance/fmb" replace />;
+    return <Navigate to={financeHome(roles)} replace />;
   }
 
   return (

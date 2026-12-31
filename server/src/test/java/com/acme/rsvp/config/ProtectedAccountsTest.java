@@ -29,6 +29,7 @@ class ProtectedAccountsTest extends PostgresIntegrationTest {
   static final String TAKHMEEN = "FMB_TAKHMEEN";
   static final String TREASURER = "FMB_TREASURER";
   static final String NIYAZ = "NIYAZ_COORDINATOR";
+  static final String SHOPPING = "SHOPPING_COORDINATOR";
 
   @Autowired MockMvc mvc;
   @Autowired TestData data;
@@ -76,6 +77,64 @@ class ProtectedAccountsTest extends PostgresIntegrationTest {
     Person admin = data.person(true, ADMIN);
     assertThat(setRoles(admin, admin, "[\"ADMIN\",\"FMB_TREASURER\"]")).isEqualTo(403);
     assertThat(reload(admin).getRoles()).containsExactly(ADMIN);
+  }
+
+  /**
+   * The Shopping Coordinator reads every shopper's receipts, so only the Super Admin gives or removes
+   * it. Unlike a protected role it does not lock the holder's account, and Admins still see it.
+   */
+  @Test
+  void onlyTheSuperAdminGivesOrRemovesShoppingCoordinator() throws Exception {
+    Person admin = data.person(true, ADMIN);
+    assertThat(setRoles(admin, admin, "[\"ADMIN\",\"" + SHOPPING + "\"]")).isEqualTo(403);
+    assertThat(reload(admin).getRoles()).containsExactly(ADMIN);
+    Person member = data.person(true, USER);
+    assertThat(setRoles(admin, member, "[\"USER\",\"" + SHOPPING + "\"]")).isEqualTo(403);
+    assertThat(reload(member).getRoles()).containsExactly(USER);
+
+    Person superAdmin = data.person(true, SUPER_ADMIN);
+    assertThat(setRoles(superAdmin, member, "[\"USER\",\"" + SHOPPING + "\"]")).isEqualTo(200);
+    assertThat(reload(member).getRoles()).containsExactlyInAnyOrder(USER, SHOPPING);
+
+    // An Admin cannot take it away.
+    assertThat(setRoles(admin, member, "[\"USER\"]")).isEqualTo(403);
+    assertThat(reload(member).getRoles()).containsExactlyInAnyOrder(USER, SHOPPING);
+
+    assertThat(setRoles(superAdmin, member, "[\"USER\"]")).isEqualTo(200);
+    assertThat(reload(member).getRoles()).containsExactly(USER);
+  }
+
+  @Test
+  void anAdminStillManagesAShoppingCoordinatorsAccount() throws Exception {
+    Person admin = data.person(true, ADMIN);
+    Person lead = data.person(true, USER, SHOPPING);
+    String base = "/api/admin/users/" + lead.getId();
+
+    assertThat(body(admin, base)).contains("\"locked\":false", SHOPPING);
+    assertThat(call(admin, HttpMethod.PUT, base + "/info",
+        "{\"firstName\":\"Shop\",\"lastName\":\"Lead\",\"email\":\"lead" + lead.getItsNumber()
+            + "@example.com\"}")).isEqualTo(200);
+    // Another ordinary role, with the Shopping Coordinator kept as it is: not a change to it.
+    assertThat(setRoles(admin, lead, "[\"USER\",\"" + SHOPPING + "\",\"" + NIYAZ + "\"]")).isEqualTo(200);
+    Person after = reload(lead);
+    assertThat(after.getRoles()).containsExactlyInAnyOrder(USER, SHOPPING, NIYAZ);
+    assertThat(after.getFirstName()).isEqualTo("Shop");
+  }
+
+  @Test
+  void anAdminSeesShoppingCoordinatorButCannotChangeTheRole() throws Exception {
+    Person admin = data.person(true, ADMIN);
+    String listed = body(admin, "/api/roles");
+    assertThat(listed).contains(SHOPPING);
+    assertThat(listed).contains("\"grantRestricted\":true");
+    Role shopping = roles.findByName(SHOPPING).orElseThrow();
+    assertThat(shopping.isProtectedRole()).isFalse();
+    String base = "/api/roles/" + shopping.getId();
+    assertThat(call(admin, HttpMethod.PUT, base, "{\"description\":\"changed\"}")).isEqualTo(403);
+    assertThat(call(admin, HttpMethod.PUT, base + "/deactivate", null)).isEqualTo(403);
+    assertThat(roles.findByName(SHOPPING).orElseThrow().isActive()).isTrue();
+    // There is no way to delete a role through the API at all.
+    assertThat(call(admin, HttpMethod.DELETE, base, null)).isNotEqualTo(200);
   }
 
   @Test

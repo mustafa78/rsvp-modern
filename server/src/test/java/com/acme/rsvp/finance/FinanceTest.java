@@ -134,8 +134,8 @@ class FinanceTest extends PostgresIntegrationTest {
   @Test
   void aRoleForAnotherDepartmentOpensNothingInFmb() throws Exception {
     jdbc.update("insert into roles (name, description, protected_role) values ('TEST_SABEEL_TREASURER','t',true)");
-    jdbc.update("insert into finance_departments (code, name, pledge_role, collect_role) "
-        + "values ('TSABEEL','Test Sabeel','TEST_SABEEL_PLEDGE','TEST_SABEEL_TREASURER')");
+    jdbc.update("insert into finance_departments (code, name, pledge_role, collect_role, umoor_id) "
+        + "select 'TSABEEL','Test Sabeel','TEST_SABEEL_PLEDGE','TEST_SABEEL_TREASURER', min(id) from finance_umoors");
     FinanceYear y = openYear();
     Person sabeel = who("TEST_SABEEL_TREASURER");
     // The URL rule lists FMB roles only, so this role does not even reach the service.

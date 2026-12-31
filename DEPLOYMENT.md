@@ -622,6 +622,76 @@ SPRING_DATASOURCE_USERNAME=rsvp SPRING_DATASOURCE_PASSWORD=rsvp \
 
 ---
 
+## Sending email
+
+The site can send through an ordinary mail server (SMTP) or through SendGrid. When the SMTP settings are switched on they are used and SendGrid is ignored. With neither switched on, nothing is sent.
+
+Production uses Brevo's mail server. In the production `.env` (never in git):
+
+```
+SMTP_ENABLED=true
+SMTP_HOST=smtp-relay.brevo.com
+SMTP_PORT=587
+SMTP_USERNAME=the SMTP login shown in Brevo (not your Brevo sign-in email)
+SMTP_PASSWORD=the SMTP key from Brevo (not an API key)
+MAIL_FROM_EMAIL=noreply@dcjamaat.com
+MAIL_FROM_NAME=Anjuman-e-Ezzi
+SENDGRID_ENABLED=false
+```
+
+Then `docker compose up -d` and test with a password reset to your own account.
+
+- The sender's domain (`dcjamaat.com`) must be authenticated in Brevo with the DNS records it gives, or Brevo refuses the message and mail that does go out lands in spam.
+- The connection must be encrypted: the site refuses to send the password otherwise. Port 587 and port 465 both work.
+- A mail server that does not answer is given up on after 15 to 30 seconds, so it cannot hold up the site.
+- Brevo's free plan allows 300 emails a day. A round of takhmeen reminders is about 100.
+- QA does not pass these settings to the server at all (`docker-compose.dev.yml`), so QA cannot send email whatever is in its `.env`.
+
+## Expense emails
+
+
+All of these are sent only when email is switched on (see Sending email above). With email off nothing is sent and nothing is logged. None carries an amount in its subject, and a failure to send never undoes the action that caused it.
+
+| Email | When | To |
+|---|---|---|
+| Morning summary | Every day at 7:00 am Washington time, for a fund that has receipts waiting for review | Everyone holding that fund's treasurer role, with an active account |
+| Receipt sent back | When a treasurer sends a receipt back | The shopper, with the reason |
+| Payment record | When a payment is recorded (and by hand from To pay) | The person paid, with a copy to the fund's records mailbox |
+| Payment voided | When a payment whose record was emailed is voided | The same two |
+
+The summary's time can be changed with `app.expenses.summary-cron` (a Spring cron expression; the zone is America/New_York). The links in these emails are built from `FRONTEND_URL`, so it must be the site's real address in production.
+
+## Receipt files
+
+Receipt photos and PDFs uploaded with expenses are stored in the Docker volume `receipts`, mounted at `/data/receipts` in the `server` container (set by `RECEIPTS_DIR`). In production the full volume name is `rsvp-prod_receipts`. Only the file name and type are kept in the database, so the database alone is not a complete backup.
+
+`scripts/backup-prod-db.sh` backs them up too, into a standing mirror beside the database dumps:
+
+- `backups/receipts-mirror/` holds every receipt file now on the site.
+- `backups/receipts-removed/` holds files that have gone from the site (a withdrawn receipt, a replaced photo), kept 45 days (`RECEIPTS_RETENTION_DAYS`) in case one went by mistake, then cleared.
+
+A receipt file never changes once it is saved, so each night only the new files are copied. The backup therefore takes about as much space as the receipts themselves, not one full copy per night. It reads from the running server container with `docker exec`, so no extra image is pulled.
+
+**If many files vanish at once, the script stops and changes nothing.** When more than 10 files, and more than a quarter of the mirror, are no longer on the site, that is what a lost or empty volume looks like. The script then prints an error, exits with a failure, and leaves the mirror as it is, because it may be the only copy left. Restore the volume (below) before running it again. Watch the backup log for this error.
+
+Database dumps are kept for 30 days (`RETENTION_DAYS`).
+
+The mirror is for recovering from a lost volume. It is on the same server as the site, so it does not protect against losing the server itself. The treasurers' long-term copy of receipts is the payment record emailed to each fund's records mailbox (set on the fund's Years screen).
+
+Restore every receipt file from the mirror:
+
+```bash
+docker cp backups/receipts-mirror/. rsvp-prod-server-1:/data/receipts/
+```
+
+Restore the database from the dump taken at the same time, so every receipt row finds its file.
+
+Before deploying, check free disk space. `df -h /` must show at least 5 GB free.
+
+After this deploy only the Super Admin can give or remove the Shopping Coordinator role (migration V45). People who already hold it keep it, and Admins can still manage their accounts; Admins can no longer assign or remove the role.
+
+---
+
 ## Quick Reference
 
 ### URLs (Development)

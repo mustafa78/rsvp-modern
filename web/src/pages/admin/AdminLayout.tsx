@@ -2,7 +2,7 @@ import { useEffect, useState, useMemo } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
-import { useChecksDue } from '../../lib/finance';
+import { isFinanceOnly, useChecksDue, useExpenseCounts } from '../../lib/finance';
 
 type NavItem = {
   label: string;
@@ -36,8 +36,27 @@ const isShoppingCoordinator = (roles: string[]) => hasRole(roles, 'SHOPPING_COOR
 const isDanaCoordinator = (roles: string[]) => hasRole(roles, 'DANA_COORDINATOR');
 const isWebinarCoordinator = (roles: string[]) => hasRole(roles, 'WEBINAR_COORDINATOR');
 
+/**
+ * Which finance sections a person sees. Finance is for the Super Admin and the funds' own roles,
+ * never a plain Admin. Janab (FMB_TAKHMEEN) also looks at Niyaz expenses.
+ */
+function financeAccess(roles: string[]) {
+  const superAdmin = hasRole(roles, 'SUPER_ADMIN');
+  const fmbIncome = superAdmin || hasRole(roles, 'FMB_TAKHMEEN') || hasRole(roles, 'FMB_TREASURER');
+  return {
+    fmbIncome,
+    fmb: fmbIncome || hasRole(roles, 'FMB_SECRETARY'),
+    niyaz: superAdmin || hasRole(roles, 'FMB_TAKHMEEN') || hasRole(roles, 'NIYAZ_TREASURER') || hasRole(roles, 'NIYAZ_SECRETARY'),
+    // The count badges are for the people who act on them: the treasurers and the Super Admin.
+    fmbReview: superAdmin || hasRole(roles, 'FMB_TREASURER'),
+    niyazReview: superAdmin || hasRole(roles, 'NIYAZ_TREASURER'),
+  };
+}
+
 // Build navigation items based on user roles
-const getNavItems = (roles: string[], checksDue = 0): NavItem[] => {
+type Waiting = { checksDue: number; fmbExpenses: number; niyazExpenses: number };
+
+const getNavItems = (roles: string[], waiting: Waiting = { checksDue: 0, fmbExpenses: 0, niyazExpenses: 0 }): NavItem[] => {
   const items: NavItem[] = [];
   const admin = isAdmin(roles);
   const niyazCoord = isNiyazCoordinator(roles);
@@ -46,9 +65,9 @@ const getNavItems = (roles: string[], checksDue = 0): NavItem[] => {
 
   // Finance figures are for the Super Admin and the department's own finance roles. Never plain Admin.
   const superAdmin = hasRole(roles, 'SUPER_ADMIN');
-  const fmbFinance = superAdmin || hasRole(roles, 'FMB_TAKHMEEN') || hasRole(roles, 'FMB_TREASURER');
+  const access = financeAccess(roles);
   // Someone who holds only finance roles has nothing on the dashboard.
-  const financeOnly = fmbFinance && !roles.some((r) => !['USER', 'FMB_TAKHMEEN', 'FMB_TREASURER'].includes(r));
+  const financeOnly = isFinanceOnly(roles);
 
   // Dashboard - visible to all other admin panel users
   if (!financeOnly) {
@@ -91,7 +110,7 @@ const getNavItems = (roles: string[], checksDue = 0): NavItem[] => {
     }
     // Categories - Admin, Menu Coordinator, Shopping Coordinator
     if (admin || menuCoord || shoppingCoord) {
-      catalogChildren.push({ label: 'Categories', path: '/admin/catalog/categories' });
+      catalogChildren.push({ label: 'Ingredient categories', path: '/admin/catalog/categories' });
     }
     // Stores - Admin, Shopping Coordinator
     if (admin || shoppingCoord) {
@@ -138,14 +157,25 @@ const getNavItems = (roles: string[], checksDue = 0): NavItem[] => {
     });
   }
 
-  if (fmbFinance) {
-    const financeChildren: NonNullable<NavItem['children']> = [{ label: 'Takhmeen list', path: '/admin/finance/fmb' }];
-    if (superAdmin || hasRole(roles, 'FMB_TAKHMEEN')) {
-      financeChildren.push({ label: 'Takhmeen Form', path: '/admin/finance/fmb/entry' });
+  // One menu section per fund.
+  if (access.fmb) {
+    const financeChildren: NonNullable<NavItem['children']> = [];
+    if (access.fmbIncome) {
+      financeChildren.push({ label: 'Takhmeen list', path: '/admin/finance/fmb' });
+      if (superAdmin || hasRole(roles, 'FMB_TAKHMEEN')) {
+        financeChildren.push({ label: 'Takhmeen Form', path: '/admin/finance/fmb/entry' });
+      }
+      financeChildren.push({ label: 'Post-dated checks', path: '/admin/finance/fmb/checks', badge: waiting.checksDue });
     }
-    financeChildren.push({ label: 'Post-dated checks', path: '/admin/finance/fmb/checks', badge: checksDue });
-    // One menu section per department, so Niyaz Finance can sit beside this one later.
+    financeChildren.push({ label: 'Expenses', path: '/admin/finance/fmb/expenses', badge: waiting.fmbExpenses });
     items.push({ label: 'FMB Finance', children: financeChildren });
+  }
+  if (access.niyaz) {
+    const niyazChildren: NonNullable<NavItem['children']> = [
+      { label: 'Expenses', path: '/admin/finance/niyaz/expenses', badge: waiting.niyazExpenses },
+    ];
+    if (superAdmin) niyazChildren.push({ label: 'Years', path: '/admin/finance/niyaz/years' });
+    items.push({ label: 'Niyaz Finance', children: niyazChildren });
   }
 
   // Settings - admin only
@@ -245,13 +275,19 @@ export default function AdminLayout() {
     staleTime: 1000 * 60 * 5,
   });
 
-  // Post-dated checks whose date has come, for the people who can see finance.
-  const seesFinance = ['SUPER_ADMIN', 'FMB_TAKHMEEN', 'FMB_TREASURER'].some((r) => hasRole(user?.roles || [], r));
-  const checksDue = useChecksDue(seesFinance)?.count ?? 0;
+  // Things waiting in finance: post-dated checks whose date has come, for those who see FMB
+  // income; receipts to review and people to pay, for those who review a fund's expenses.
+  const access = financeAccess(user?.roles || []);
+  const checksDue = useChecksDue(access.fmbIncome)?.count ?? 0;
+  const fmbCounts = useExpenseCounts('FMB', access.fmbReview);
+  const niyazCounts = useExpenseCounts('NIYAZ', access.niyazReview);
+  // The expense screens read the same counts for everyone who opens them, so ask the cache only for reviewers.
+  const fmbExpenses = access.fmbReview ? (fmbCounts?.toReview ?? 0) + (fmbCounts?.toPay ?? 0) : 0;
+  const niyazExpenses = access.niyazReview ? (niyazCounts?.toReview ?? 0) + (niyazCounts?.toPay ?? 0) : 0;
 
   const navItems = useMemo(() => {
-    return getNavItems(user?.roles || [], checksDue);
-  }, [user?.roles, checksDue]);
+    return getNavItems(user?.roles || [], { checksDue, fmbExpenses, niyazExpenses });
+  }, [user?.roles, checksDue, fmbExpenses, niyazExpenses]);
 
   // On phones the menu is a drawer opened from the bar below; from md up it is always shown.
   const location = useLocation();

@@ -35,7 +35,13 @@ dependencies {
 
 	// SendGrid for email
 	implementation("com.sendgrid:sendgrid-java:4.10.2")
+	// Email through an ordinary mail server (SMTP), such as Brevo's
+	implementation("org.springframework.boot:spring-boot-starter-mail")
   
+	// Payment records: the PDF, and reading the few receipt photos kept as WebP
+	implementation("org.apache.pdfbox:pdfbox:3.0.3")
+	runtimeOnly("com.twelvemonkeys.imageio:imageio-webp:3.12.0")
+
 	// Keep app runtime in sync with the plugin 
 	implementation("org.flywaydb:flyway-core:11.10.0")
     implementation("org.flywaydb:flyway-database-postgresql:11.10.0")
@@ -44,6 +50,8 @@ dependencies {
 	runtimeOnly("org.postgresql:postgresql:42.7.4")
   
 	testImplementation("org.springframework.boot:spring-boot-starter-test")
+	// A mail server that runs inside the tests, to prove real SMTP sending
+	testImplementation("com.icegreen:greenmail:2.1.3")
 	testImplementation("org.springframework.boot:spring-boot-testcontainers")
 	testImplementation("org.testcontainers:junit-jupiter")
 	testImplementation("org.testcontainers:postgresql")

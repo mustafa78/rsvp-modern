@@ -23,6 +23,13 @@ public class Role extends Auditable {
     @Column(name = "protected_role", nullable = false)
     private boolean protectedRole = false;
 
+    /**
+     * Only a Super Admin may give, remove or edit a grant-restricted role. Unlike a protected role,
+     * holding it does not lock the account, and Admins still see it.
+     */
+    @Column(name = "grant_restricted", nullable = false)
+    private boolean grantRestricted = false;
+
     // Getters and setters
     public Long getId() {
         return id;
@@ -62,5 +69,13 @@ public class Role extends Auditable {
 
     public void setProtectedRole(boolean protectedRole) {
         this.protectedRole = protectedRole;
+    }
+
+    public boolean isGrantRestricted() {
+        return grantRestricted;
+    }
+
+    public void setGrantRestricted(boolean grantRestricted) {
+        this.grantRestricted = grantRestricted;
     }
 }
